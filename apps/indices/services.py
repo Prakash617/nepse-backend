@@ -248,7 +248,10 @@ def get_index_intraday_data(nepse_id: int = 58) -> dict[str, Any]:
         return cached_data
 
     npt = dt_timezone(timedelta(hours=5, minutes=45))
-    status_info = get_current_market_status()
+    status_info = cache.get("nepse_market_status")
+    if status_info is None:
+        status_info = get_current_market_status()
+        cache.set("nepse_market_status", status_info, timeout=60 if status_info.get("is_open") else 300)
     is_open = status_info.get("is_open", False)
     market_status_text = "MARKET OPEN" if is_open else "MARKET CLOSED"
 
@@ -398,6 +401,6 @@ def get_index_intraday_data(nepse_id: int = 58) -> dict[str, Any]:
         "points": points,
     }
 
-    cache_ttl = 15 if is_open else 120
+    cache_ttl = 30 if is_open else 600
     cache.set(cache_key, result_payload, timeout=cache_ttl)
     return result_payload

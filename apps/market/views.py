@@ -15,12 +15,15 @@ from apps.prices.models import DailyPrice
 
 
 def _get_latest_trading_date() -> date | None:
-    """Get the latest available trading date from stored data."""
+    """Get the latest available trading date from stored data (cached in Redis)."""
+    cached = cache.get("nepse_latest_trading_date")
+    if cached is not None:
+        return cached
     dp_date = DailyPrice.objects.aggregate(latest=Max("trading_date"))["latest"]
-    if dp_date is not None:
-        return dp_date
-    snap_date = MarketSnapshot.objects.aggregate(latest=Max("trading_date"))["latest"]
-    return snap_date
+    result = dp_date if dp_date is not None else MarketSnapshot.objects.aggregate(latest=Max("trading_date"))["latest"]
+    if result is not None:
+        cache.set("nepse_latest_trading_date", result, timeout=60)
+    return result
 
 
 class MarketSummaryView(APIView):
@@ -250,6 +253,7 @@ class MarketStatusView(APIView):
             return Response(cached)
 
         data = get_current_market_status()
-        cache.set(cache_key, data, timeout=30)
+        ttl = 60 if data.get("is_open") else 300
+        cache.set(cache_key, data, timeout=ttl)
         return Response(data)
 
