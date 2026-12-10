@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.notifications",
     "apps.learning",
     "apps.technical_analysis",
+    "apps.brokers",
 ]
 
 MIDDLEWARE = [
@@ -222,6 +223,10 @@ CELERY_BEAT_SCHEDULE = {
     "evaluate-alerts": {
         "task": "apps.notifications.tasks.evaluate_alerts_task",
         "schedule": crontab(minute="*/2", hour="11-15", day_of_week="0-4"),
+    },
+    "sync-daily-floorsheet": {
+        "task": "brokers.sync_daily_floorsheet",
+        "schedule": crontab(minute="20", hour="15", day_of_week="0-4"),
     },
     "calculate-daily-technical-analysis": {
         "task": "technical_analysis.calculate_daily",
