@@ -1,13 +1,21 @@
+import logging
+from django.core.cache import cache
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.prices.models import DailyPrice, IntradayPrice
 from apps.prices.serializers import DailyPriceSerializer, IntradayPriceSerializer
 from apps.sectors.models import Sector
 from apps.securities.models import Security
 from apps.securities.serializers import SecurityDetailSerializer, SecurityListSerializer
+from integrations.nepse.client import NepseClient
+
+logger = logging.getLogger(__name__)
 
 
 class SecurityPagination(PageNumberPagination):
@@ -111,3 +119,52 @@ class SecurityIntradayView(generics.ListAPIView):
         return IntradayPrice.objects.filter(
             security__symbol__iexact=symbol,
         ).select_related("security").order_by("-timestamp")
+
+
+class SecurityDepthView(APIView):
+    """Live NEPSE Level-2 Market Depth (Bid/Ask Order Book) for a security."""
+
+    CACHE_TTL_SECONDS = 15
+
+    def get(self, request, symbol: str) -> Response:
+        security = Security.objects.filter(symbol__iexact=symbol).first()
+        if security is None:
+            raise NotFound("Security not found.")
+
+        cache_key = f"nepse:market_depth:{security.symbol.upper()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+
+        try:
+            raw = NepseClient().get_market_depth(security.nepse_id)
+        except Exception as exc:
+            logger.warning("Failed to fetch NEPSE market depth for %s: %s", security.symbol, exc)
+            return Response(
+                {
+                    "symbol": security.symbol,
+                    "security_id": security.nepse_id,
+                    "totalBuyQty": 0,
+                    "totalSellQty": 0,
+                    "buyMarketDepthList": [],
+                    "sellMarketDepthList": [],
+                    "asOf": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S NPT"),
+                    "error": "Live market depth temporarily unavailable from NEPSE.",
+                }
+            )
+
+        depth_block = raw.get("marketDepth") if isinstance(raw.get("marketDepth"), dict) else raw
+        buy_list = depth_block.get("buyMarketDepthList") or []
+        sell_list = depth_block.get("sellMarketDepthList") or []
+
+        payload = {
+            "symbol": security.symbol,
+            "security_id": security.nepse_id,
+            "totalBuyQty": int(raw.get("totalBuyQty") or 0),
+            "totalSellQty": int(raw.get("totalSellQty") or 0),
+            "buyMarketDepthList": buy_list[:5],
+            "sellMarketDepthList": sell_list[:5],
+            "asOf": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S NPT"),
+        }
+        cache.set(cache_key, payload, self.CACHE_TTL_SECONDS)
+        return Response(payload)

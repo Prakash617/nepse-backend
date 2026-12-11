@@ -402,6 +402,20 @@ class NepseClient:
         path = f"{ENDPOINTS['ticker_info_api']['api']}/{security_id}"
         return self._post(path, payload_type="stock-live")
 
+    def get_market_depth(self, security_id: int) -> dict[str, Any]:
+        """Get live Level-2 market depth (Bid/Ask order book) for a security.
+
+        Args:
+            security_id: Upstream NEPSE numeric security ID (e.g., 9214 for BGWT).
+
+        Returns:
+            Raw market depth dict containing totalBuyQty, totalSellQty, and
+            marketDepth.buyMarketDepthList / sellMarketDepthList.
+        """
+        path = f"{ENDPOINTS['market_depth_api']['api']}/{int(security_id)}"
+        data = self._get(path)
+        return data if isinstance(data, dict) else {}
+
     # ------------------------------------------------------------------
     # Public API methods — Indices
     # ------------------------------------------------------------------

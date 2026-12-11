@@ -19,6 +19,7 @@ ENDPOINTS: dict[str, dict[str, str]] = {
     "trading_average_api": {"api": "/api/nots/nepse-data/trading-average", "method": "GET"},
     "supply_demand_api": {"api": "/api/nots/nepse-data/supplydemand", "method": "GET"},
     "stock_live_api": {"api": "/api/nots/lives-market", "method": "GET"},
+    "market_depth_api": {"api": "/api/nots/nepse-data/marketdepth", "method": "GET"},
     # Securities
     "security_api": {"api": "/api/nots/company/list", "method": "GET"},
     "securities_list_api": {"api": "/api/nots/securities", "method": "GET"},
