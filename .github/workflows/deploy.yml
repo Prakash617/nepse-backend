@@ -1,6 +1,6 @@
 name: CD
 
-# Deploy only after the CI workflow succeeds on main.
+# Deploy to bare-metal nepse-vps (systemd + Caddy) only after CI succeeds on main.
 on:
   workflow_run:
     workflows: ["CI"]
@@ -18,13 +18,13 @@ permissions:
 
 jobs:
   deploy-backend:
-    name: Deploy backend (VPS)
+    name: Deploy backend (nepse-vps systemd)
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     steps:
       - name: Resolve commit
@@ -56,20 +56,25 @@ jobs:
             git -c advice.detachedHead=false checkout --force "$EXPECTED_SHA"
             test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-            docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
-            docker restart nepse_nginx
+            export DJANGO_SETTINGS_MODULE=config.settings.production
+            .venv/bin/pip install -q --no-build-isolation -e . || .venv/bin/pip install -q -e .
+            .venv/bin/python manage.py check --deploy || .venv/bin/python manage.py check
+            .venv/bin/python manage.py migrate --noinput
+            .venv/bin/python manage.py collectstatic --noinput
+
+            sudo systemctl restart nepse-backend nepse-celery-worker nepse-celery-beat nepse-telegram-bot
 
             echo "Waiting for backend health..."
-            for attempt in $(seq 1 30); do
-              if docker exec nepse_backend curl -fsS http://localhost:8000/api/v1/system/health/ >/dev/null 2>&1; then
-                echo "Backend healthy after $((attempt * 5))s"
-                docker image prune -f >/dev/null
+            for attempt in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8000/api/v1/market/status/ >/dev/null 2>&1; then
+                echo "Backend healthy after $((attempt * 2))s"
+                systemctl is-active nepse-backend nepse-celery-worker nepse-celery-beat nepse-telegram-bot
                 echo "Deploy complete at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 exit 0
               fi
-              sleep 5
+              sleep 2
             done
 
             echo "Backend health check failed; recent logs:"
-            docker compose -f docker-compose.prod.yml logs --tail=100 backend || true
+            sudo journalctl -u nepse-backend -n 50 --no-pager || true
             exit 1
