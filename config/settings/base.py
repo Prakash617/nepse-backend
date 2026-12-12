@@ -131,8 +131,10 @@ CACHES = {
 }
 
 # Session
-SESSION_ENGINE = "django.contrib.sessions.backends.cache"
+SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 SESSION_CACHE_ALIAS = "default"
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
+SESSION_SAVE_EVERY_REQUEST = True
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
@@ -283,3 +285,6 @@ LOGGING = {
         },
     },
 }
+
+# Google OAuth
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")

@@ -1,3 +1,4 @@
+from rest_framework.permissions import AllowAny
 import logging
 from django.core.cache import cache
 from django.db.models import Q, QuerySet
@@ -168,3 +169,56 @@ class SecurityDepthView(APIView):
         }
         cache.set(cache_key, payload, self.CACHE_TTL_SECONDS)
         return Response(payload)
+
+class SecurityBatchQuotesView(APIView):
+    """Return latest price quotes for a comma-separated list of symbols in 1 query (cached 60s)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from django.core.cache import cache
+        from apps.prices.models import DailyPrice
+
+        raw = (request.query_params.get("symbols") or "").strip()
+        symbols = sorted({s.strip().upper() for s in raw.split(",") if s.strip()})
+        if not symbols:
+            return Response({"quotes": {}})
+
+        cache_key = "batch_quotes:" + ",".join(symbols[:100])
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response({"quotes": cached})
+
+        latest_rows = (
+            DailyPrice.objects.filter(security__symbol__in=symbols[:100])
+            .select_related("security", "security__sector")
+            .order_by("security_id", "-trading_date")
+            .distinct("security_id")
+        )
+
+        quotes = {}
+        for row in latest_rows:
+            sym = row.security.symbol.upper()
+            ltp = float(row.close or row.ltp or 0)
+            prev = float(row.previous_close or 0) or ltp
+            pct = (
+                float(row.percentage_change)
+                if row.percentage_change is not None
+                else (round(((ltp - prev) / prev) * 100, 2) if prev > 0 else 0.0)
+            )
+            quotes[sym] = {
+                "symbol": sym,
+                "ltp": ltp,
+                "prevClose": prev,
+                "changePct": pct,
+                "tradingDate": str(row.trading_date),
+                "companyName": row.security.company_name or sym,
+                "sector": (
+                    row.security.sector.display_name
+                    if getattr(row.security, "sector", None)
+                    else "Other"
+                ),
+            }
+
+        cache.set(cache_key, quotes, 60)
+        return Response({"quotes": quotes})
