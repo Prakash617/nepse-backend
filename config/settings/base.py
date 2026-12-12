@@ -226,6 +226,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.notifications.tasks.evaluate_alerts_task",
         "schedule": crontab(minute="*/2", hour="11-15", day_of_week="0-4"),
     },
+    "sync-daily-index-snapshots": {
+        "task": "indices.sync_all_index_snapshots",
+        "schedule": crontab(minute="10", hour="15", day_of_week="0-4"),
+    },
     "sync-daily-floorsheet": {
         "task": "brokers.sync_daily_floorsheet",
         "schedule": crontab(minute="20", hour="15", day_of_week="0-4"),
