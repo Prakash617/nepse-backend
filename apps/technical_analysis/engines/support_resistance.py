@@ -597,9 +597,23 @@ def detect_support_resistance(
                 z["reasons"].append(f"Confirmed on higher timeframe ({', '.join(confirmed_tfs)})")
             z["strength_label"] = classify_strength(z["strength_score"])
 
-        # Keep top N strongest & nearest zones per timeframe
+        # Select well-spaced, non-cluttered top zones (min separation >= 1.8 * ATR or 3.5% of price)
+        min_gap = max(latest_atr * 1.8, latest_close * 0.035)
         tf_zones.sort(key=lambda item: (-item["strength_score"], abs(item["distance_pct"])))
-        all_zones.extend(tf_zones[:max_zones_per_tf])
+        picked_sup: list[dict[str, Any]] = []
+        picked_res: list[dict[str, Any]] = []
+        for cand in tf_zones:
+            bucket = picked_sup if cand["zone_type"] == "support" else picked_res
+            if len(bucket) >= max(3, max_zones_per_tf // 3):
+                continue
+            if any(abs(cand["midpoint"] - ex["midpoint"]) < min_gap for ex in bucket):
+                continue
+            # Also avoid overlapping the opposite bucket right around current price
+            other = picked_res if cand["zone_type"] == "support" else picked_sup
+            if any(cand["lower_price"] <= ex["upper_price"] and cand["upper_price"] >= ex["lower_price"] for ex in other):
+                continue
+            bucket.append(cand)
+        all_zones.extend(picked_res + picked_sup)
 
     all_zones.sort(key=lambda item: (abs(item["distance_pct"]), -item["strength_score"]))
 

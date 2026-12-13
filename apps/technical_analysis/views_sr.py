@@ -149,7 +149,7 @@ class StockSupportResistanceView(APIView):
             latest_key = latest_obj.isoformat() if latest_obj else "empty"
 
         cache_key = (
-            f"sr:v1:{sym}:{latest_key}:{sensitivity}:{','.join(sorted(timeframes))}:"
+            f"sr:v2:{sym}:{latest_key}:{sensitivity}:{','.join(sorted(timeframes))}:"
             f"{include_historical}:{custom_lookback}:{custom_atr_mult}:{custom_min_touches}"
         )
         result = cache.get(cache_key)
