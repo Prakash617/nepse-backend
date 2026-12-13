@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import models
 
 DEFAULT_CALCULATION_VERSION = "v1.0"
@@ -654,3 +655,38 @@ class BacktestRunRecord(models.Model):
     def __str__(self) -> str:
         return f"{self.strategy_type} Backtest ({self.start_date} to {self.end_date}): {self.total_return_pct}%"
 
+
+class ManualSRLevel(models.Model):
+    """User-defined manual Support / Resistance zone persisted per stock and user."""
+
+    class ZoneType(models.TextChoices):
+        SUPPORT = "support", "Support"
+        RESISTANCE = "resistance", "Resistance"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="manual_sr_levels",
+    )
+    symbol = models.CharField(max_length=32, db_index=True)
+    zone_type = models.CharField(
+        max_length=16,
+        choices=ZoneType.choices,
+        default=ZoneType.SUPPORT,
+    )
+    lower_price = models.DecimalField(max_digits=14, decimal_places=2)
+    upper_price = models.DecimalField(max_digits=14, decimal_places=2)
+    label = models.CharField(max_length=120, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    is_hidden = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        indexes = [
+            models.Index(fields=["user", "symbol"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.symbol} {self.zone_type} ({self.lower_price}-{self.upper_price})"

@@ -25,6 +25,12 @@ from apps.technical_analysis.views import (
     TrendingSectorsView,
 )
 
+from apps.technical_analysis.views_sr import (
+    ManualSRLevelDetailView,
+    ManualSRLevelListCreateView,
+    StockSupportResistanceView,
+)
+
 app_name = "technical_analysis"
 
 urlpatterns = [
@@ -46,6 +52,9 @@ urlpatterns = [
     path("stocks/<str:symbol>/indicators/", StockIndicatorsView.as_view(), name="stock-indicators"),
     path("stocks/<str:symbol>/signals/", StockSignalsView.as_view(), name="stock-signals"),
     path("stocks/<str:symbol>/history/", StockHistoryView.as_view(), name="stock-history"),
+    path("stocks/<str:symbol>/support-resistance/", StockSupportResistanceView.as_view(), name="stock-support-resistance"),
+    path("stocks/<str:symbol>/manual-levels/", ManualSRLevelListCreateView.as_view(), name="stock-manual-levels"),
+    path("manual-levels/<int:pk>/", ManualSRLevelDetailView.as_view(), name="manual-level-detail"),
 
     # Daily Trading Signal Engine
     path("signals/", TradingSignalListView.as_view(), name="signal-list"),
