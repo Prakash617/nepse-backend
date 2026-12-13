@@ -118,7 +118,14 @@ def sync_daily_prices(prices_data: list[dict[str, Any]]) -> SyncResult:
     for data in prices_data:
         security_id_raw = data.get("security_id")
         symbol = data.get("symbol")
-        trading_date = _to_date(data.get("business_date")) or today
+        trading_date = _to_date(data.get("business_date"))
+        if trading_date is None:
+            result.skipped += 1
+            continue
+        # Never record candles on NEPSE weekend days (Saturday=5) unless explicitly historical
+        if trading_date.weekday() == 5:
+            result.skipped += 1
+            continue
 
         db_security_id = _resolve_security(security_id_raw, symbol, nepse_id_to_db)
         if db_security_id is None and symbol:
