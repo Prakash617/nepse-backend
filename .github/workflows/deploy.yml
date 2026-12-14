@@ -59,7 +59,7 @@ jobs:
             export DJANGO_SETTINGS_MODULE=config.settings.production
             .venv/bin/pip install -q --no-build-isolation -e . || .venv/bin/pip install -q -e .
             .venv/bin/python manage.py check --deploy || .venv/bin/python manage.py check
-            .venv/bin/python manage.py migrate --noinput
+            .venv/bin/python manage.py migrate --noinput --fake-initial
             .venv/bin/python manage.py collectstatic --noinput
 
             sudo mkdir -p /var/log/nepse && sudo chown "$USER:$USER" /var/log/nepse

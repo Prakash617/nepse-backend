@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/v1/corporate-actions/", include("apps.corporate_actions.urls")),
     path("api/v1/watchlists/", include("apps.watchlist.urls")),
     path("api/v1/portfolio/", include("apps.portfolio.urls")),
+    path("api/v1/paper-trading/", include("apps.paper_trading.urls")),
     path("api/v1/alerts/", include("apps.alerts.urls")),
     path("api/v1/notifications/", include("apps.notifications.urls")),
     path("api/v1/learning/", include("apps.learning.urls")),

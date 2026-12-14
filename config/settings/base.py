@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.news",
     "apps.watchlist",
     "apps.portfolio",
+    "apps.paper_trading",
     "apps.alerts",
     "apps.notifications",
     "apps.learning",
@@ -225,6 +226,10 @@ CELERY_BEAT_SCHEDULE = {
     },
     "evaluate-alerts": {
         "task": "apps.notifications.tasks.evaluate_alerts_task",
+        "schedule": crontab(minute="*/2", hour="11-15", day_of_week="0-4"),
+    },
+    "match-paper-limit-orders": {
+        "task": "paper_trading.match_limit_orders",
         "schedule": crontab(minute="*/2", hour="11-15", day_of_week="0-4"),
     },
     "sync-daily-index-snapshots": {
