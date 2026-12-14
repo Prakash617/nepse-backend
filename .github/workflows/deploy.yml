@@ -57,7 +57,13 @@ jobs:
             test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
             export DJANGO_SETTINGS_MODULE=config.settings.production
-            .venv/bin/pip install -q --no-build-isolation -e . || .venv/bin/pip install -q -e .
+            if [ -x "$HOME/.local/bin/uv" ]; then
+              "$HOME/.local/bin/uv" sync --frozen --no-dev --quiet
+            elif command -v uv >/dev/null 2>&1; then
+              uv sync --frozen --no-dev --quiet
+            elif [ -x ".venv/bin/pip" ]; then
+              .venv/bin/pip install -q --no-build-isolation -e . || .venv/bin/pip install -q -e .
+            fi
             .venv/bin/python manage.py check --deploy || .venv/bin/python manage.py check
             .venv/bin/python manage.py migrate --noinput --fake-initial
             .venv/bin/python manage.py collectstatic --noinput
