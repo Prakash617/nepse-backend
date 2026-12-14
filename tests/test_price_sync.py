@@ -167,7 +167,7 @@ class TestSyncDailyPrices:
 
     def test_preserves_historical_data(self, security):
         old_data = [
-            {"symbol": "NABIL", "security_id": 58, "ltp": "900", "business_date": "2024-06-01"},
+            {"symbol": "NABIL", "security_id": 58, "ltp": "900", "business_date": "2024-06-02"},
         ]
         sync_daily_prices(old_data)
 
@@ -177,7 +177,7 @@ class TestSyncDailyPrices:
         sync_daily_prices(new_data)
 
         assert DailyPrice.objects.count() == 2
-        old_price = DailyPrice.objects.get(trading_date=datetime.date(2024, 6, 1))
+        old_price = DailyPrice.objects.get(trading_date=datetime.date(2024, 6, 2))
         assert old_price.ltp == decimal.Decimal("900")
 
 

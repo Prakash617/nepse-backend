@@ -3,12 +3,20 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from django.core.cache import cache
 from rest_framework.test import APIClient
 
 from apps.market.models import MarketSnapshot
 from apps.prices.models import DailyPrice
 from apps.sectors.models import Sector
 from apps.securities.models import Security
+
+
+@pytest.fixture(autouse=True)
+def _clear_django_cache():
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @pytest.fixture

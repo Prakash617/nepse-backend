@@ -98,7 +98,10 @@ def _resolve_security(
     return None
 
 
-def sync_daily_prices(prices_data: list[dict[str, Any]]) -> SyncResult:
+def sync_daily_prices(
+    prices_data: list[dict[str, Any]],
+    allow_weekends: bool = False,
+) -> SyncResult:
     """Synchronize daily prices from upstream data.
 
     Idempotent: creates new records, updates existing ones.
@@ -131,7 +134,7 @@ def sync_daily_prices(prices_data: list[dict[str, Any]]) -> SyncResult:
             result.skipped += 1
             continue
         # Never record candles on NEPSE weekend days (Saturday=5) unless explicitly historical
-        if trading_date.weekday() == 5:
+        if not allow_weekends and trading_date.weekday() == 5:
             result.skipped += 1
             continue
 
@@ -300,7 +303,7 @@ def sync_historical_prices(
                 tagged["symbol"] = symbol_upper
                 tagged_data.append(tagged)
 
-            result = sync_daily_prices(tagged_data)
+            result = sync_daily_prices(tagged_data, allow_weekends=True)
             aggregated.created += result.created
             aggregated.updated += result.updated
             aggregated.skipped += result.skipped
