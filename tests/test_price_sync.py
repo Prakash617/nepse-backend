@@ -115,8 +115,8 @@ class TestSyncDailyPrices:
         assert result.skipped == 1
         assert len(result.errors) == 1
 
-    def test_missing_date_defaults_to_today(self, security):
-        """When business_date is None, default to today's date."""
+    def test_missing_date_is_skipped(self, security):
+        """When business_date is None, skip the record instead of fabricating today's date."""
         data = [
             {
                 "symbol": "NABIL",
@@ -126,11 +126,9 @@ class TestSyncDailyPrices:
             },
         ]
         result = sync_daily_prices(data)
-        assert result.created == 1
-        assert result.skipped == 0
-        dp = DailyPrice.objects.get(security=security)
-        assert dp.trading_date == datetime.date.today()
-        assert dp.ltp == decimal.Decimal("100.00")
+        assert result.created == 0
+        assert result.skipped == 1
+        assert DailyPrice.objects.filter(security=security).count() == 0
 
     def test_multiple_dates(self, security):
         data = [
