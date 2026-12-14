@@ -74,13 +74,13 @@ def _load_daily_bars(symbol: str) -> tuple[list[OHLCVBar], str | None]:
             .values_list("trading_date", "open", "high", "low", "close", "turnover", "volume")
         )
         bars: list[OHLCVBar] = []
-        for d, o, h, l, c, to, v in rows:
+        for d, o, h, lo, c, to, v in rows:
             c_val = float(c or 0)
             if c_val <= 0:
                 continue
             o_val = float(o or c_val)
             h_val = max(float(h or c_val), o_val, c_val)
-            l_val = min(float(l or c_val), o_val, c_val)
+            l_val = min(float(lo or c_val), o_val, c_val)
             vol_val = float(to or v or 0)
             bars.append(OHLCVBar(d, o_val, h_val, l_val, c_val, vol_val))
         # Use recent 1000 sessions (~4.5 years) for fast, responsive calculations while preserving multi-year levels
@@ -97,13 +97,13 @@ def _load_daily_bars(symbol: str) -> tuple[list[OHLCVBar], str | None]:
         .values_list("trading_date", "open", "high", "low", "close", "ltp", "volume")
     )
     bars = []
-    for d, o, h, l, c, ltp, v in rows:
+    for d, o, h, lo, c, ltp, v in rows:
         c_val = float(c or ltp or 0)
         if c_val <= 0:
             continue
         o_val = float(o or c_val)
         h_val = max(float(h or c_val), o_val, c_val)
-        l_val = min(float(l or c_val), o_val, c_val)
+        l_val = min(float(lo or c_val), o_val, c_val)
         vol_val = float(v or 0)
         bars.append(OHLCVBar(d, o_val, h_val, l_val, c_val, vol_val))
     bars = bars[-1000:]

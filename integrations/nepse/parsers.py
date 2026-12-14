@@ -44,13 +44,38 @@ def parse_market_status(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_today_prices(data: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Parse today's prices from /api/nots/nepse-data/today-price."""
+    """Parse today's prices from /api/nots/nepse-data/today-price or /api/nots/lives-market."""
     results = []
     for item in data:
+        raw_sec_id = _get_optional(item, "securityId")
+        try:
+            sec_id = int(raw_sec_id) if raw_sec_id is not None else None
+        except (ValueError, TypeError):
+            sec_id = None
+
+        last_updated = (
+            _get_optional(item, "lastUpdatedDateTime")
+            or _get_optional(item, "lastUpdatedTime")
+        )
+        business_date = _get_optional(item, "businessDate") or last_updated
+
+        volume = _get_optional(item, "totalTradedVolume")
+        if volume is None:
+            volume = _get_optional(item, "totalTradedQuantity")
+        if volume is None:
+            volume = _get_optional(item, "totalTradeQuantity")
+
+        turnover = _get_optional(item, "totalTradedValue")
+        if turnover is None:
+            turnover = _get_optional(item, "totalTradeValue")
+
         results.append(
             {
                 "symbol": _get_optional(item, "symbol"),
-                "nepse_id": _get_optional(item, "securityId"),
+                "security_id": sec_id,
+                "nepse_id": sec_id,
+                "business_date": business_date,
+                "last_updated_time": last_updated,
                 "ltp": _get_optional(item, "lastTradedPrice")
                     or _get_optional(item, "lastUpdatedPrice"),
                 "open": _get_optional(item, "openPrice"),
@@ -60,9 +85,8 @@ def parse_today_prices(data: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "prev_close": _get_optional(item, "previousDayClosePrice")
                     or _get_optional(item, "previousClose")
                     or _get_optional(item, "prevClose"),
-                "volume": _get_optional(item, "totalTradedVolume")
-                    or _get_optional(item, "totalTradedQuantity"),
-                "turnover": _get_optional(item, "totalTradedValue"),
+                "volume": volume,
+                "turnover": turnover,
                 "change": _get_optional(item, "pointChange")
                     or _get_optional(item, "change"),
                 "change_percent": _get_optional(item, "percentageChange")

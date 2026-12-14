@@ -124,6 +124,7 @@ def me_view(request: Request) -> Response:
 def google_login_view(request: Request) -> Response:
     """Verify a Google ID token and log in (or register) the user."""
     import re
+
     from django.conf import settings
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token

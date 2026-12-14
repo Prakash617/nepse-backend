@@ -9,6 +9,7 @@ import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 
@@ -17,6 +18,7 @@ from apps.prices.models import DailyPrice, IntradayPrice
 from apps.securities.models import Security
 
 logger = logging.getLogger(__name__)
+NEPSE_TZ = ZoneInfo("Asia/Kathmandu")
 
 # Known historical ticker renames / mergers mapped to successor securities
 HISTORICAL_SYMBOL_MAP: dict[str, str] = {
@@ -49,28 +51,35 @@ def _to_date(value: Any) -> date | None:
     """Safely convert a value to date. Returns None on failure."""
     if value is None:
         return None
+    if isinstance(value, datetime):
+        return value.date()
     if isinstance(value, date):
         return value
     if isinstance(value, str):
         try:
-            return date.fromisoformat(value)
+            return date.fromisoformat(value[:10])
         except (ValueError, TypeError):
             return None
     return None
 
 
 def _to_datetime_utc(value: Any) -> datetime | None:
-    """Safely convert a value to datetime (UTC). Returns None on failure."""
+    """Safely convert a value to timezone-aware datetime. Returns None on failure."""
     if value is None:
         return None
+    dt: datetime | None = None
     if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
+        dt = value
+    elif isinstance(value, str):
         try:
-            return datetime.fromisoformat(value)
+            dt = datetime.fromisoformat(value)
         except (ValueError, TypeError):
             return None
-    return None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=NEPSE_TZ)
+    return dt
 
 
 def _resolve_security(
@@ -113,10 +122,9 @@ def sync_daily_prices(prices_data: list[dict[str, Any]]) -> SyncResult:
         if symbol:
             symbol_to_db[symbol.upper()] = db_id
 
-    today = date.today()
     valid_records: list[dict[str, Any]] = []
     for data in prices_data:
-        security_id_raw = data.get("security_id")
+        security_id_raw = data.get("security_id") or data.get("nepse_id")
         symbol = data.get("symbol")
         trading_date = _to_date(data.get("business_date"))
         if trading_date is None:
@@ -342,9 +350,11 @@ def sync_intraday_prices(prices_data: list[dict[str, Any]]) -> SyncResult:
 
     to_create: list[IntradayPrice] = []
     for data in prices_data:
-        security_id_raw = data.get("security_id")
+        security_id_raw = data.get("security_id") or data.get("nepse_id")
         symbol = data.get("symbol")
-        timestamp = _to_datetime_utc(data.get("business_date"))
+        timestamp = _to_datetime_utc(
+            data.get("last_updated_time") or data.get("business_date")
+        )
 
         if timestamp is None:
             # For intraday, business_date may not have time component

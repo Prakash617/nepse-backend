@@ -10,7 +10,6 @@ from django.test import SimpleTestCase
 
 from apps.technical_analysis.engines.support_resistance import (
     OHLCVBar,
-    calculate_atr_series,
     calculate_rolling_avg_volume,
     cluster_swings,
     detect_support_resistance,
@@ -23,11 +22,11 @@ def _make_bars(prices: list[tuple[float, float, float, float, float]], start: da
     d = start or date(2025, 1, 1)
     out: list[OHLCVBar] = []
     cur = d
-    for o, h, l, c, v in prices:
+    for o, h, lo, c, v in prices:
         # Skip Fridays & Saturdays (NEPSE weekend)
         while cur.weekday() in (4, 5):
             cur += timedelta(days=1)
-        out.append(OHLCVBar(cur, o, h, l, c, v))
+        out.append(OHLCVBar(cur, o, h, lo, c, v))
         cur += timedelta(days=1)
     return out
 

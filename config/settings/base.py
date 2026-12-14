@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.ipo",
     "apps.news",
     "apps.watchlist",
+    "apps.portfolio",
     "apps.alerts",
     "apps.notifications",
     "apps.learning",

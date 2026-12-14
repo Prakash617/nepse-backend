@@ -24,7 +24,6 @@ from apps.technical_analysis.views import (
     TradingStrategiesMetaView,
     TrendingSectorsView,
 )
-
 from apps.technical_analysis.views_sr import (
     ManualSRLevelDetailView,
     ManualSRLevelListCreateView,

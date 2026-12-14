@@ -3,11 +3,11 @@
 from django.urls import path
 
 from apps.securities.views import (
+    SecurityBatchQuotesView,
     SecurityDepthView,
     SecurityDetailView,
     SecurityHistoryView,
     SecurityIntradayView,
-    SecurityBatchQuotesView,
     SecurityListView,
 )
 

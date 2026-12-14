@@ -347,10 +347,7 @@ class NepseClient:
             logger.info("Market is closed; returning empty live trades.")
             return []
 
-        data = self._post(
-            ENDPOINTS["stock_live_api"]["api"],
-            payload_type="stock-live",
-        )
+        data = self._get(ENDPOINTS["stock_live_api"]["api"])
         items = data if isinstance(data, list) else []
         return parse_today_prices(items)
 
