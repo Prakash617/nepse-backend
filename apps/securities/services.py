@@ -179,13 +179,13 @@ def sync_securities(securities_data: list[dict[str, Any]]) -> SyncResult:
             if existing.security_type != sec_data["security_type"]:
                 changed_fields.add("security_type")
                 existing.security_type = sec_data["security_type"]
-            if existing.listing_date != sec_data["listing_date"]:
+            if sec_data["listing_date"] is not None and existing.listing_date != sec_data["listing_date"]:
                 changed_fields.add("listing_date")
                 existing.listing_date = sec_data["listing_date"]
-            if existing.paid_up_value != sec_data["paid_up_value"]:
+            if sec_data["paid_up_value"] is not None and existing.paid_up_value != sec_data["paid_up_value"]:
                 changed_fields.add("paid_up_value")
                 existing.paid_up_value = sec_data["paid_up_value"]
-            if existing.face_value != sec_data["face_value"]:
+            if sec_data["face_value"] is not None and existing.face_value != sec_data["face_value"]:
                 changed_fields.add("face_value")
                 existing.face_value = sec_data["face_value"]
 
@@ -216,3 +216,93 @@ def sync_securities(securities_data: list[dict[str, Any]]) -> SyncResult:
         result.failed,
     )
     return result
+
+
+def extract_security_detail_fields(detail_payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract listing_date, face_value, paid_up_value, and sector from NEPSE /security/{id} payload."""
+    from datetime import date
+    from decimal import Decimal
+
+    if not isinstance(detail_payload, dict):
+        return {}
+
+    sec_info = detail_payload.get("security") or {}
+    if not isinstance(sec_info, dict):
+        sec_info = {}
+
+    listing_date = None
+    raw_listing_date = sec_info.get("listingDate") or sec_info.get("capitalGainBaseDate")
+    if isinstance(raw_listing_date, str) and raw_listing_date.strip():
+        try:
+            listing_date = date.fromisoformat(raw_listing_date.strip()[:10])
+        except (ValueError, TypeError):
+            listing_date = None
+
+    face_value = None
+    raw_face = sec_info.get("faceValue")
+    if raw_face is not None:
+        try:
+            face_value = Decimal(str(raw_face))
+        except (ValueError, TypeError, ArithmeticError):
+            face_value = None
+
+    paid_up_value = None
+    raw_paid_up = detail_payload.get("paidUpCapital")
+    if raw_paid_up is None:
+        raw_paid_up = sec_info.get("paidUpValue")
+    if raw_paid_up is not None:
+        try:
+            paid_up_value = Decimal(str(raw_paid_up))
+        except (ValueError, TypeError, ArithmeticError):
+            paid_up_value = None
+
+    sector_name = None
+    company_id = sec_info.get("companyId")
+    if isinstance(company_id, dict):
+        sector_master = company_id.get("sectorMaster")
+        if isinstance(sector_master, dict):
+            sector_name = sector_master.get("sectorDescription")
+
+    return {
+        "listing_date": listing_date,
+        "face_value": face_value,
+        "paid_up_value": paid_up_value,
+        "sector_name": sector_name,
+    }
+
+
+def apply_security_detail(
+    security: Security,
+    detail_payload: dict[str, Any],
+    sector_lookup: dict[str, int] | None = None,
+) -> bool:
+    """Update a Security instance from NEPSE /security/{id} detail payload.
+
+    Returns True if any field was updated and saved.
+    """
+    extracted = extract_security_detail_fields(detail_payload)
+    if not extracted:
+        return False
+
+    changed_fields: list[str] = []
+    if extracted["listing_date"] is not None and security.listing_date != extracted["listing_date"]:
+        security.listing_date = extracted["listing_date"]
+        changed_fields.append("listing_date")
+    if extracted["face_value"] is not None and security.face_value != extracted["face_value"]:
+        security.face_value = extracted["face_value"]
+        changed_fields.append("face_value")
+    if extracted["paid_up_value"] is not None and security.paid_up_value != extracted["paid_up_value"]:
+        security.paid_up_value = extracted["paid_up_value"]
+        changed_fields.append("paid_up_value")
+
+    if security.sector_id is None and extracted.get("sector_name"):
+        lookup = sector_lookup if sector_lookup is not None else _build_sector_lookup()
+        matched_sector_id = _match_sector(extracted["sector_name"], lookup)
+        if matched_sector_id is not None:
+            security.sector_id = matched_sector_id
+            changed_fields.append("sector_id")
+
+    if changed_fields:
+        security.save(update_fields=changed_fields)
+        return True
+    return False

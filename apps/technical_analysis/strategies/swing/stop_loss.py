@@ -13,29 +13,32 @@ def calculate_swing_stop_loss(
     indicators: FullIndicatorSet,
     entry_price: Decimal,
     *,
-    atr_multiplier: float = 2.0,
+    atr_multiplier: float = 2.2,
     lookback_swing_bars: int = 20,
+    min_stop_pct: float = 0.05,
+    max_stop_pct: float = 0.10,
 ) -> Decimal:
-    """Calculate swing stop loss using structural major swing low or 2.0x ATR buffer.
+    """Calculate a NEPSE-practical swing stop-loss.
 
-    Stop Loss = max(Major swing low over 20 sessions, Entry - (2.0 * ATR 14))
-    Bounded strictly below Entry Price.
+    Enforces a 5.0% minimum buffer below entry (capped at 10.0% max risk)
+    so normal NEPSE multi-day swings don't trigger false stop-outs.
     """
-    atr = indicators.volatility.atr.atr or (float(entry_price) * 0.04)
-    atr_stop = float(entry_price) - (atr * atr_multiplier)
+    entry_f = float(entry_price)
+    atr = indicators.volatility.atr.atr or (entry_f * 0.04)
+    atr_stop = entry_f - (atr * atr_multiplier)
 
-    # Calculate major 20-bar swing low
-    recent_lows = [c.low for c in candles[-lookback_swing_bars:]] if len(candles) >= lookback_swing_bars else [c.low for c in candles]
+    recent_lows = (
+        [c.low for c in candles[-lookback_swing_bars:]]
+        if len(candles) >= lookback_swing_bars
+        else [c.low for c in candles]
+    )
     swing_low = min(recent_lows) if recent_lows else atr_stop
+    buffered_swing_low = swing_low * 0.995
 
-    # Buffer swing low by 0.3%
-    buffered_swing_low = swing_low * 0.997
+    chosen_stop = min(buffered_swing_low, atr_stop)
 
-    chosen_stop = max(buffered_swing_low, atr_stop)
-
-    # Ensure stop loss is strictly below entry price (at least 1.0% below)
-    max_permitted_stop = float(entry_price) * 0.990
-    if chosen_stop > max_permitted_stop:
-        chosen_stop = max_permitted_stop
+    max_permitted_stop = entry_f * (1.0 - min_stop_pct)
+    min_permitted_stop = entry_f * (1.0 - max_stop_pct)
+    chosen_stop = max(min_permitted_stop, min(chosen_stop, max_permitted_stop))
 
     return Decimal(str(round(chosen_stop, 2)))

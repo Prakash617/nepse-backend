@@ -373,6 +373,18 @@ class NepseClient:
         data = self._get(ENDPOINTS["securities_list_api"]["api"])
         return parse_securities_simple(data)
 
+    def get_security_detail(self, security_id: int) -> dict[str, Any]:
+        """Get detailed info for a single security by its NEPSE numeric ID.
+
+        Args:
+            security_id: Upstream NEPSE numeric security ID (e.g., 2786 for PMHPL).
+
+        Returns:
+            Raw security detail dict from /api/nots/security/{security_id}.
+        """
+        path = f"{ENDPOINTS['ticker_info_api']['api']}/{security_id}"
+        return self._post(path, payload_type="stock-live")
+
     def get_ticker_info(self, ticker: str) -> dict[str, Any]:
         """Get detailed info for a single ticker.
 

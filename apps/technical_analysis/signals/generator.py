@@ -32,8 +32,11 @@ def generate_daily_trading_signals(
     as_of_date: datetime.date | None = None,
     calculation_version: str = DEFAULT_CALCULATION_VERSION,
     *,
-    short_term_min_score: float = 65.0,
-    swing_min_score: float = 68.0,
+    short_term_min_score: float = 78.0,
+    swing_min_score: float = 80.0,
+    min_avg_daily_turnover: float = 3_000_000.0,
+    min_avg_daily_volume: int = 1000,
+    max_signals_per_strategy: int = 5,
 ) -> dict[str, Any]:
     """Scan all active NEPSE securities on the completed daily candle and emit trading signals.
 
@@ -95,14 +98,23 @@ def generate_daily_trading_signals(
         logger.info("No active securities found trading on %s", as_of_date)
         return {"status": "success", "as_of_date": as_of_date.isoformat(), "signals_count": 0}
 
-    securities = list(Security.objects.filter(id__in=active_sec_ids).select_related("sector"))
+    securities = list(
+        Security.objects.filter(id__in=active_sec_ids)
+        .exclude(security_type__in=["Non-Convertible Debentures", "Mutual Funds", "Preference Shares"])
+        .exclude(symbol__endswith="PO")
+        .exclude(sector__name__in=["Corporate Debenture", "Mutual Fund", "Preference Shares"])
+        .select_related("sector")
+    )
 
     short_term_strategy = ShortTermTradingStrategy(min_composite_score=short_term_min_score)
     swing_strategy = SwingTradingStrategy(min_composite_score=swing_min_score)
 
-    signals_to_upsert: list[TradingSignal] = []
-    short_term_count = 0
-    swing_count = 0
+    short_term_candidates: list[TradingSignal] = []
+    swing_candidates: list[TradingSignal] = []
+
+    # Reduce daily cap when NEPSE 20-day benchmark is bearish (< -2%)
+    benchmark_chg = float(market_context.get("benchmark_change_pct", 0.0) or 0.0)
+    effective_cap = 2 if benchmark_chg < -2.0 else max_signals_per_strategy
 
     # Fetch historical daily prices for active securities in bulk
     # Look back 90 calendar days to guarantee 50-60 trading sessions
@@ -133,6 +145,13 @@ def generate_daily_trading_signals(
         if not candles or candles[-1].trading_date != as_of_date:
             continue
 
+        # Liquidity filter: require healthy 20-session average turnover & volume on NEPSE
+        recent_20 = sec_records[-20:]
+        avg_turnover = sum(float(r.get("turnover") or 0) for r in recent_20) / len(recent_20)
+        avg_volume = sum(float(r.get("volume") or 0) for r in recent_20) / len(recent_20)
+        if avg_turnover < min_avg_daily_turnover or avg_volume < min_avg_daily_volume:
+            continue
+
         try:
             indicators = calculate_all_indicators(candles)
         except Exception as exc:
@@ -150,7 +169,7 @@ def generate_daily_trading_signals(
             sector_context=s_context,
         )
         if cand_st is not None:
-            signals_to_upsert.append(
+            short_term_candidates.append(
                 TradingSignal(
                     security=sec,
                     strategy_type=TradingSignal.STRATEGY_SHORT_TERM,
@@ -172,7 +191,6 @@ def generate_daily_trading_signals(
                     calculation_version=calculation_version,
                 )
             )
-            short_term_count += 1
 
         # B. Swing Strategy Evaluation
         cand_sw = swing_strategy.evaluate_security(
@@ -183,7 +201,7 @@ def generate_daily_trading_signals(
             sector_context=s_context,
         )
         if cand_sw is not None:
-            signals_to_upsert.append(
+            swing_candidates.append(
                 TradingSignal(
                     security=sec,
                     strategy_type=TradingSignal.STRATEGY_SWING,
@@ -205,7 +223,16 @@ def generate_daily_trading_signals(
                     calculation_version=calculation_version,
                 )
             )
-            swing_count += 1
+
+    # Keep only the highest-conviction setups per strategy (Top-N cap)
+    short_term_candidates.sort(key=lambda s: float(s.composite_score), reverse=True)
+    swing_candidates.sort(key=lambda s: float(s.composite_score), reverse=True)
+    short_term_top = short_term_candidates[:effective_cap]
+    swing_top = swing_candidates[:effective_cap]
+
+    signals_to_upsert = short_term_top + swing_top
+    short_term_count = len(short_term_top)
+    swing_count = len(swing_top)
 
     # Bulk create / update idempotent signals
     if signals_to_upsert:

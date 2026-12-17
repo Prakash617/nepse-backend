@@ -50,11 +50,11 @@ class Security(models.Model):
         help_text="Date the security was listed on NEPSE.",
     )
     paid_up_value = models.DecimalField(
-        max_digits=12,
+        max_digits=18,
         decimal_places=2,
         null=True,
         blank=True,
-        help_text="Paid-up value per share.",
+        help_text="Total paid-up capital / value.",
     )
     face_value = models.DecimalField(
         max_digits=12,
