@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.common.caching import CachedListMixin
 from apps.prices.models import DailyPrice, IntradayPrice
 from apps.prices.serializers import DailyPriceSerializer, IntradayPriceSerializer
 from apps.sectors.models import Sector
@@ -82,11 +83,14 @@ class SecurityDetailView(generics.RetrieveAPIView):
         return obj
 
 
-class SecurityHistoryView(generics.ListAPIView):
+class SecurityHistoryView(CachedListMixin, generics.ListAPIView):
     serializer_class = DailyPriceSerializer
     lookup_field = "symbol"
     queryset = DailyPrice.objects.none()
     pagination_class = HistoryPagination
+    cache_key_prefix = "security_history"
+    cache_timeout = 300
+    cache_control_max_age = 60
 
     def get_queryset(self) -> QuerySet:
         if getattr(self, "swagger_fake_view", False):

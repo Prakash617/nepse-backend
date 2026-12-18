@@ -5,6 +5,7 @@ from rest_framework import generics
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
+from apps.common.caching import CachedListMixin
 from apps.indices.models import IndexSnapshot, MarketIndex
 from apps.indices.serializers import IndexSnapshotSerializer, MarketIndexSerializer
 
@@ -15,10 +16,13 @@ class IndexHistoryPagination(PageNumberPagination):
     max_page_size = 10000
 
 
-class MarketIndexListView(generics.ListAPIView):
+class MarketIndexListView(CachedListMixin, generics.ListAPIView):
     queryset = MarketIndex.objects.all()
     serializer_class = MarketIndexSerializer
     pagination_class = None
+    cache_key_prefix = "indices_list"
+    cache_timeout = 300
+    cache_control_max_age = 120
 
 
 class MarketIndexDetailView(generics.RetrieveAPIView):
@@ -27,10 +31,13 @@ class MarketIndexDetailView(generics.RetrieveAPIView):
     lookup_field = "nepse_id"
 
 
-class IndexHistoryView(generics.ListAPIView):
+class IndexHistoryView(CachedListMixin, generics.ListAPIView):
     serializer_class = IndexSnapshotSerializer
     queryset = IndexSnapshot.objects.none()
     pagination_class = IndexHistoryPagination
+    cache_key_prefix = "index_history"
+    cache_timeout = 300
+    cache_control_max_age = 60
 
     def get_queryset(self) -> QuerySet:
         if getattr(self, "swagger_fake_view", False):

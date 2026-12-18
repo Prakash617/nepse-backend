@@ -72,7 +72,8 @@ class SectorListSerializer(serializers.ModelSerializer):
             self._snapshots_cache = {}
             try:
                 snapshots = (
-                    IndexSnapshot.objects.filter(index__nepse_id__in=SECTOR_INDEX_MAPPING.values())
+                    IndexSnapshot.objects.select_related("index")
+                    .filter(index__nepse_id__in=SECTOR_INDEX_MAPPING.values())
                     .order_by("index__nepse_id", "-trading_date")
                     .distinct("index__nepse_id")
                 )

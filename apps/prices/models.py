@@ -105,16 +105,6 @@ class DailyPrice(models.Model):
                 name="unique_daily_price_security_date",
             ),
         ]
-        indexes = [
-            models.Index(
-                fields=["security", "trading_date"],
-                name="idx_daily_price_security_date",
-            ),
-            models.Index(
-                fields=["trading_date"],
-                name="idx_daily_price_date",
-            ),
-        ]
 
     def __str__(self) -> str:
         return f"{self.security.symbol} on {self.trading_date}"

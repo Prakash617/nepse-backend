@@ -120,16 +120,6 @@ class IndexSnapshot(models.Model):
                 name="unique_index_snapshot_date",
             ),
         ]
-        indexes = [
-            models.Index(
-                fields=["index", "trading_date"],
-                name="idx_index_snapshot_date",
-            ),
-            models.Index(
-                fields=["trading_date"],
-                name="idx_isnap_tdate",
-            ),
-        ]
 
     def __str__(self) -> str:
         return f"{self.index.name} on {self.trading_date}"
