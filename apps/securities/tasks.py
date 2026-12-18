@@ -37,7 +37,9 @@ def sync_securities_task() -> dict:
 def sync_security_details_task(missing_only: bool = True, delay: float = 0.1) -> dict:
     """Sync face_value, paid_up_value, and listing_date from NEPSE /security/{id}."""
     import time
+
     from django.db.models import Q
+
     from apps.securities.models import Security
 
     qs = Security.objects.exclude(nepse_id__isnull=True).order_by("symbol")
