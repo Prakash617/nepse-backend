@@ -31,6 +31,10 @@ sudo supervisorctl reread && sudo supervisorctl update
 
 # Tail logs
 sudo supervisorctl tail -f nepse:nepse-celery-worker stderr
+
+# Sync fundamental metrics (EPS, P/E, BVPS, PBV, ROE) for all or a single stock
+.venv/bin/python manage.py sync_fundamental_metrics
+.venv/bin/python manage.py sync_fundamental_metrics --symbol HATHY
 ```
 
 ### Fresh VPS Migration (One-Time Setup)

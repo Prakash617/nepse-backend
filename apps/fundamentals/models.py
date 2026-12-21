@@ -108,3 +108,132 @@ class FinancialReport(models.Model):
 
     def __str__(self) -> str:
         return f"{self.security.symbol} - {self.fiscal_year} ({self.report_type})"
+
+
+class FundamentalMetrics(models.Model):
+    """Latest fundamental financial ratios & valuation metrics for a listed security."""
+
+    security = models.OneToOneField(
+        "securities.Security",
+        on_delete=models.CASCADE,
+        related_name="fundamental_metrics",
+        help_text="The security these fundamental metrics belong to.",
+    )
+    eps = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Earnings Per Share (NPR).",
+    )
+    eps_period = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Reporting period for EPS (e.g., 'FY:083-084, Q:1').",
+    )
+    pe_ratio = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Price-to-Earnings ratio.",
+    )
+    book_value = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Book Value Per Share (BVPS) in NPR.",
+    )
+    pbv = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Price-to-Book Value ratio.",
+    )
+    roe = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Return on Equity (%) computed from EPS / Book Value.",
+    )
+    shares_outstanding = models.BigIntegerField(
+        null=True,
+        blank=True,
+        help_text="Total listed/outstanding shares.",
+    )
+    market_cap = models.DecimalField(
+        max_digits=20,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Market Capitalization (NPR).",
+    )
+    paid_up_capital = models.DecimalField(
+        max_digits=20,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Total Paid-Up Capital (NPR).",
+    )
+    face_value = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Face / Paid-up value per share (NPR).",
+    )
+    avg_120_day = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="120-day average price.",
+    )
+    avg_180_day = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="180-day average price.",
+    )
+    one_year_yield = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="1-year price return / yield (%).",
+    )
+    high_52_week = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="52-week high price.",
+    )
+    low_52_week = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="52-week low price.",
+    )
+    source = models.CharField(
+        max_length=50,
+        blank=True,
+        default="merolagani",
+        help_text="Upstream source of the fundamental metrics.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["security__symbol"]
+        verbose_name = "Fundamental Metrics"
+        verbose_name_plural = "Fundamental Metrics"
+
+    def __str__(self) -> str:
+        return f"Fundamentals: {self.security.symbol}"
