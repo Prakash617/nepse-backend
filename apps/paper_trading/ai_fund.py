@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 import requests
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
@@ -535,9 +536,13 @@ def get_ai_fund_snapshot() -> dict[str, Any]:
         for r in fund.run_logs.all()[:20]
     ]
 
-    # Build live AI Watchlist (balanced Trend Breakout + Confirmed Rebound stocks AI is monitoring)
+    # Build live AI Watchlist (Redis-cached 180s for instant /ai-fund loads)
     held_symbols_set = {p.symbol for p in positions}
-    watchlist_rows = _build_balanced_candidates(held_symbols_set, limit=10)
+    wl_cache_key = f"ai_fund_watchlist_v1:{','.join(sorted(held_symbols_set))}"
+    watchlist_rows = cache.get(wl_cache_key)
+    if watchlist_rows is None:
+        watchlist_rows = _build_balanced_candidates(held_symbols_set, limit=10)
+        cache.set(wl_cache_key, watchlist_rows, timeout=180)
 
     return {
         "account": {

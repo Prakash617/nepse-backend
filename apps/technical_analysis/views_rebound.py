@@ -7,6 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+from django.core.cache import cache
 from django.db.models import Max, Sum
 from rest_framework import permissions, status
 from rest_framework.request import Request
@@ -461,6 +462,14 @@ class ReboundRadarView(APIView):
         except ValueError:
             limit = 60
 
+        cache_key = (
+            f"rebound_radar_v2:{stage_filter}:{sector_filter}:{search_filter}:"
+            f"{sort_by}:{min_score}:{min_volume}:{int(only_accumulating)}:{limit}"
+        )
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
+
         data = compute_rebound_radar(
             stage_filter=stage_filter,
             sector_filter=sector_filter,
@@ -471,4 +480,5 @@ class ReboundRadarView(APIView):
             only_accumulating=only_accumulating,
             limit=limit,
         )
+        cache.set(cache_key, data, timeout=180)
         return Response(data, status=status.HTTP_200_OK)

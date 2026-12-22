@@ -73,6 +73,17 @@ class SecurityDetailView(generics.RetrieveAPIView):
     lookup_field = "symbol"
     lookup_url_kwarg = "symbol"
 
+    def retrieve(self, request, *args, **kwargs):
+        symbol = self.kwargs[self.lookup_url_kwarg].strip().upper()
+        cache_key = f"security_detail_v1:{symbol}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        cache.set(cache_key, serializer.data, timeout=300)
+        return Response(serializer.data)
+
     def get_object(self) -> Security:
         queryset = self.filter_queryset(self.get_queryset())
         symbol = self.kwargs[self.lookup_url_kwarg]
