@@ -167,6 +167,20 @@ def _ask_llm_advisor(
 def run_ai_fund_cycle(trigger: str = "manual") -> dict[str, Any]:
     """Execute one autonomous AI portfolio review cycle (exits -> entries -> log)."""
     fund = AiFundAccount.objects.select_for_update().get(pk=get_or_create_ai_fund().pk)
+
+    # Scheduled runs only execute on active NEPSE trading days (Sun-Thu) when today's prices exist
+    if trigger == "scheduled":
+        now_local = timezone.localtime(timezone.now())
+        # Python weekday: Mon=0..Thu=3, Fri=4, Sat=5, Sun=6 -> NEPSE open Sun(6), Mon(0)-Thu(3)
+        if now_local.weekday() in (4, 5):
+            return {"skipped": True, "reason": "NEPSE market closed (Fri/Sat)"}
+        latest_price_date = DailyPrice.objects.order_by("-trading_date").values_list("trading_date", flat=True).first()
+        if latest_price_date != now_local.date():
+            return {
+                "skipped": True,
+                "reason": f"Market holiday or prices not yet synced for {now_local.date()} (latest: {latest_price_date})",
+            }
+
     positions = list(fund.positions.all())
     held_symbols = [p.symbol for p in positions]
     ltp_map = _get_latest_ltp_map(held_symbols)
@@ -442,6 +456,30 @@ def get_ai_fund_snapshot() -> dict[str, Any]:
         for r in fund.run_logs.all()[:20]
     ]
 
+    # Build live AI Watchlist (top Rebound Radar candidates AI is monitoring to buy next)
+    held_symbols_set = {p.symbol for p in positions}
+    radar_watch = compute_rebound_radar(min_score=55, min_volume=1000, limit=25)
+    watchlist_rows = [
+        {
+            "symbol": c["symbol"],
+            "company_name": c["company_name"],
+            "sector": c["sector"],
+            "ltp": c["ltp"],
+            "rebound_score": c["rebound_score"],
+            "stage": c["stage"],
+            "rsi_14": c["rsi_14"],
+            "support_zone_low": c["support_zone_low"],
+            "bounce_target": c["bounce_target"],
+            "upside_to_52w_high_pct": c["upside_to_52w_high_pct"],
+            "risk_reward_ratio": c["risk_reward_ratio"],
+            "has_bullish_divergence": c["has_bullish_divergence"],
+            "broker_accumulating": c["broker_accumulating"],
+            "signals": c["signals"],
+        }
+        for c in radar_watch["results"]
+        if c["symbol"] not in held_symbols_set and (c["eps"] is None or c["eps"] >= 0)
+    ][:10]
+
     return {
         "account": {
             "name": fund.name,
@@ -462,11 +500,12 @@ def get_ai_fund_snapshot() -> dict[str, Any]:
             "stop_loss_pct": float(fund.stop_loss_pct),
             "take_profit_pct": float(fund.take_profit_pct),
             "trailing_stop_pct": float(fund.trailing_stop_pct),
-            "schedule": "Sun–Thu 15:40 NPT (1x/day after market close)",
+            "schedule": "Sun–Thu 15:40 NPT (only when NEPSE is open & synced)",
             "last_run_at": fund.last_run_at.isoformat() if fund.last_run_at else None,
             "last_summary": fund.last_summary,
         },
         "positions": pos_rows,
+        "watchlist": watchlist_rows,
         "trades": trades,
         "run_logs": run_logs,
     }
