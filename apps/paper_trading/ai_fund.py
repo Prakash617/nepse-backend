@@ -199,18 +199,21 @@ def _ask_llm_advisor(
     compact_cands = [
         {
             "sym": c["symbol"],
+            "strategy": c.get("strategy", "Rebound"),
             "ltp": c["ltp"],
             "score": c["rebound_score"],
             "rsi": c["rsi_14"],
             "upside_pct": c["upside_to_52w_high_pct"],
             "rr": c["risk_reward_ratio"],
             "signals": c["signals"][:3],
+            "news": c.get("news_summary", "no_recent_news"),
         }
         for c in candidates[:6]
     ]
 
     prompt = (
-        "You are a disciplined NEPSE value-dip portfolio manager. "
+        "You are a disciplined NEPSE portfolio manager combining Trend Breakouts, Confirmed Rebounds, "
+        "and cross-verified multi-source Nepal financial news. Avoid fake/unverified rumors. "
         f"Select up to {min(2, slots_available)} strongest BUY picks from candidates (or empty list if weak). "
         "Return strict JSON: {\"buys\": [{\"sym\": \"...\", \"reason\": \"short 1-line rationale\"}]}.\n"
         f"Current holdings: {json.dumps(holdings_summary)}\n"
@@ -346,10 +349,25 @@ def run_ai_fund_cycle(trigger: str = "manual") -> dict[str, Any]:
     )
     total_equity = _q2(fund.cash_balance + holdings_market_val)
 
-    # 2. Evaluate Entries (up to 2 new positions per cycle — balanced Trend Breakout + Confirmed Rebound)
+    # 2. Evaluate Entries (up to 2 new positions per cycle — balanced Trend Breakout + Confirmed Rebound + Verified News)
     slots_available = max(0, fund.max_positions - len(remaining_positions))
     if slots_available > 0 and fund.cash_balance >= MIN_ORDER_CASH:
-        eligible = _build_balanced_candidates(held_set, limit=12)
+        raw_eligible = _build_balanced_candidates(held_set, limit=8)
+        eligible = []
+        from apps.paper_trading.news_verifier import verify_stock_news
+
+        for cand in raw_eligible:
+            nv = verify_stock_news(cand["symbol"], cand.get("company_name", ""))
+            if nv.get("block_buy"):
+                actions_log.append(
+                    f"SKIP {cand['symbol']}: Blocked by verified negative news across {nv['sources_count']} sources ({', '.join(nv['trusted_sources'][:2])})"
+                )
+                continue
+            cand["news_summary"] = (
+                f"{nv['verification']}:{nv['sentiment']} ({nv['sources_count']} sources)"
+                + (f" — {nv['headlines'][0]['title'][:80]}" if nv.get("headlines") else "")
+            )
+            eligible.append(cand)
 
         selected_picks: list[tuple[dict[str, Any], str, str]] = []  # (candidate, reason, source)
 

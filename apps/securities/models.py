@@ -73,3 +73,32 @@ class Security(models.Model):
 
     def __str__(self) -> str:
         return f"{self.symbol} - {self.company_name}"
+
+
+class StockNews(models.Model):
+    """Persistent multi-source verified news articles stored per stock."""
+
+    security = models.ForeignKey(
+        Security,
+        on_delete=models.CASCADE,
+        related_name="news_articles",
+    )
+    title = models.CharField(max_length=500)
+    source = models.CharField(max_length=120, blank=True, default="")
+    url = models.URLField(max_length=1000, blank=True, default="")
+    summary = models.TextField(blank=True, default="")
+    sentiment = models.CharField(max_length=16, default="neutral", db_index=True)
+    is_trusted = models.BooleanField(default=True)
+    verification = models.CharField(max_length=32, default="single_trusted")
+    published_at = models.CharField(max_length=80, blank=True, default="")
+    fetched_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        unique_together = ("security", "title")
+        ordering = ["-fetched_at", "-id"]
+        indexes = [
+            models.Index(fields=["security", "-fetched_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.security.symbol}: {self.title[:60]}"

@@ -239,3 +239,46 @@ class SecurityBatchQuotesView(APIView):
 
         cache.set(cache_key, quotes, 60)
         return Response({"quotes": quotes})
+
+
+class SecurityNewsView(APIView):
+    """Return persistent multi-source verified news stored for a stock.
+
+    Auto-fetches & persists fresh multi-source news if none is stored or latest is > 2h old.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, symbol: str):
+        from datetime import timedelta
+
+        from apps.paper_trading.news_verifier import verify_stock_news
+        from apps.securities.models import StockNews
+
+        sec = Security.objects.filter(symbol__iexact=symbol.strip()).first()
+        if sec is None:
+            raise NotFound("Security not found.")
+
+        refresh = (request.query_params.get("refresh") or "").lower() in ("1", "true")
+        latest = StockNews.objects.filter(security=sec).order_by("-fetched_at").first()
+        is_stale = latest is None or (timezone.now() - latest.fetched_at) > timedelta(hours=2)
+
+        if refresh or is_stale:
+            verify_stock_news(sec.symbol, sec.company_name)
+
+        articles = StockNews.objects.filter(security=sec).order_by("-fetched_at", "-id")[:25]
+        items = [
+            {
+                "id": a.id,
+                "title": a.title,
+                "source": a.source,
+                "link": a.url,
+                "pubDate": a.published_at,
+                "sentiment": a.sentiment,
+                "is_trusted": a.is_trusted,
+                "verification": a.verification,
+                "fetched_at": a.fetched_at.isoformat(),
+            }
+            for a in articles
+        ]
+        return Response({"symbol": sec.symbol, "count": len(items), "items": items})

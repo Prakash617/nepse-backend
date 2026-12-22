@@ -9,6 +9,7 @@ from apps.securities.views import (
     SecurityHistoryView,
     SecurityIntradayView,
     SecurityListView,
+    SecurityNewsView,
 )
 
 urlpatterns = [
@@ -18,4 +19,5 @@ urlpatterns = [
     path("<str:symbol>/depth/", SecurityDepthView.as_view(), name="security-depth"),
     path("<str:symbol>/history/", SecurityHistoryView.as_view(), name="security-history"),
     path("<str:symbol>/intraday/", SecurityIntradayView.as_view(), name="security-intraday"),
+    path("<str:symbol>/news/", SecurityNewsView.as_view(), name="security-news"),
 ]
