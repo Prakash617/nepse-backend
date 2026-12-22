@@ -1,5 +1,39 @@
 # AGENTS.md — NEPSE Backend Deployment & Operations
 
+## Local Development Services (Full Stack)
+To run the full NEPSE platform locally, all of the following services must be running:
+
+| # | Service | Directory | Command | Endpoint / Notes |
+|---|---------|-----------|---------|------------------|
+| 1 | PostgreSQL & Redis | `backend/` | `docker compose up -d` | Postgres `localhost:5433`, Redis `localhost:6380` |
+| 2 | Django ASGI / API Server | `backend/` | `.venv/bin/python manage.py runserver 0.0.0.0:8000` | `http://localhost:8000/api/v1/` & `ws://localhost:8000/ws/notifications/` |
+| 3 | Celery Worker | `backend/` | `.venv/bin/python -m celery -A config worker -l info` | Runs async data sync, alerts, paper trading & technical analysis tasks |
+| 4 | Celery Beat Scheduler | `backend/` | `.venv/bin/python -m celery -A config beat -l info` | Schedules periodic market/price/index/floorsheet/TA tasks (Sun–Thu 11:00–15:30 NPT) |
+| 5 | Telegram Bot Daemon *(optional)* | `backend/` | `.venv/bin/python manage.py run_telegram_bot` | Only run locally with a separate dev bot token — running the production token locally conflicts (`409 Conflict`) with `nepse-vps` |
+| 6 | Next.js Frontend | `frontend/` | `npm run dev` | `http://localhost:3000` (Turbopack) |
+
+> **Tip:** Always invoke Celery via `.venv/bin/python -m celery` rather than `.venv/bin/celery` so it remains resilient if the project directory path changes.
+
+### Local Data Fetch / Sync Commands
+Run from `backend/` using `.venv/bin/python manage.py <command>`:
+```bash
+# Core market, sectors, securities, indices, and prices
+.venv/bin/python manage.py sync_sectors
+.venv/bin/python manage.py sync_securities
+.venv/bin/python manage.py sync_market
+.venv/bin/python manage.py sync_indices
+.venv/bin/python manage.py sync_prices
+
+# Historical backfill, floorsheet, and fundamentals
+.venv/bin/python manage.py bootstrap_yonepse_data
+.venv/bin/python manage.py sync_floorsheet
+.venv/bin/python manage.py sync_fundamental_metrics
+
+# Verify local database coverage & integrity
+.venv/bin/python manage.py check_market_data
+.venv/bin/python manage.py check_price_data
+```
+
 ## Production VPS (`nepse-vps` / `meguro.com.np`)
 - **Host:** `84.8.159.138` (`ubuntu@nepse-vps`), 1 GB RAM VPS
 - **Project path:** `/home/ubuntu/nepse-backend`

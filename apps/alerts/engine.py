@@ -208,71 +208,8 @@ class AlertEngine:
                     },
                 )
 
-            # 2. Browser Web Push Notification
-            push_sent = False
-            if alert.notify_browser_push:
-                try:
-                    from apps.notifications.tasks import send_push_notification_task
-
-                    send_push_notification_task.delay(
-                        user_id=alert.user_id,
-                        title=f"🔔 {title}",
-                        body=message,
-                        data={
-                            "type": "PRICE_ALERT",
-                            "symbol": symbol,
-                            "url": f"/securities/{symbol}",
-                            "alert_id": alert.id,
-                        },
-                        tag=f"nepse-{symbol}",
-                    )
-                    push_sent = True
-                except Exception:
-                    push_res = PushNotificationService.send_push_to_user(
-                        user=alert.user,
-                        title=f"🔔 {title}",
-                        body=message,
-                        data={
-                            "type": "PRICE_ALERT",
-                            "symbol": symbol,
-                            "url": f"/securities/{symbol}",
-                            "alert_id": alert.id,
-                        },
-                        tag=f"nepse-{symbol}",
-                    )
-                    push_sent = push_res.get("sent", 0) > 0
-
-            # 3. Telegram Bot Notification
-            if getattr(alert, "notify_telegram", True):
-                try:
-                    from apps.notifications.tasks import send_telegram_notification_task
-                    send_telegram_notification_task.delay(
-                        user_id=alert.user_id,
-                        title=title,
-                        body=message,
-                        data={
-                            "symbol": symbol,
-                            "current_price": str(current_price.ltp) if current_price.ltp else str(triggered_val),
-                            "threshold": str(alert.threshold),
-                            "condition": alert.condition,
-                        },
-                    )
-                except Exception:
-                    from apps.notifications.telegram import send_telegram_alert
-                    send_telegram_alert(
-                        user=alert.user,
-                        title=title,
-                        body=message,
-                        data={
-                            "symbol": symbol,
-                            "current_price": str(current_price.ltp) if current_price.ltp else str(triggered_val),
-                            "threshold": str(alert.threshold),
-                            "condition": alert.condition,
-                        },
-                    )
-
             # Record audit history
-            AlertHistory.objects.create(
+            history = AlertHistory.objects.create(
                 alert=alert,
                 user=alert.user,
                 security=alert.security,
@@ -280,9 +217,72 @@ class AlertEngine:
                 threshold=alert.threshold,
                 condition=alert.condition,
                 message=message,
-                push_sent=push_sent,
+                push_sent=alert.notify_browser_push,
                 in_app_sent=alert.notify_in_app,
             )
+
+        # 2. Browser Web Push Notification (dispatched after atomic block commits)
+        if alert.notify_browser_push:
+            push_sent = False
+            try:
+                from apps.notifications.tasks import send_push_notification_task
+
+                send_push_notification_task.delay(
+                    user_id=alert.user_id,
+                    title=f"🔔 {title}",
+                    body=message,
+                    data={
+                        "type": "PRICE_ALERT",
+                        "symbol": symbol,
+                        "url": f"/securities/{symbol}",
+                        "alert_id": alert.id,
+                    },
+                    tag=f"nepse-{symbol}",
+                )
+                push_sent = True
+            except Exception:
+                push_res = PushNotificationService.send_push_to_user(
+                    user=alert.user,
+                    title=f"🔔 {title}",
+                    body=message,
+                    data={
+                        "type": "PRICE_ALERT",
+                        "symbol": symbol,
+                        "url": f"/securities/{symbol}",
+                        "alert_id": alert.id,
+                    },
+                    tag=f"nepse-{symbol}",
+                )
+                push_sent = push_res.get("sent", 0) > 0
+            if not push_sent:
+                AlertHistory.objects.filter(pk=history.pk).update(push_sent=False)
+
+        # 3. Telegram Bot Notification (dispatched after atomic block commits)
+        if getattr(alert, "notify_telegram", True):
+            tg_data = {
+                "symbol": symbol,
+                "current_price": str(current_price.ltp) if current_price.ltp else str(triggered_val),
+                "threshold": str(alert.threshold),
+                "condition": alert.condition,
+            }
+            try:
+                from apps.notifications.tasks import send_telegram_notification_task
+
+                send_telegram_notification_task.delay(
+                    user_id=alert.user_id,
+                    title=title,
+                    body=message,
+                    data=tg_data,
+                )
+            except Exception:
+                from apps.notifications.telegram import send_telegram_alert
+
+                send_telegram_alert(
+                    user=alert.user,
+                    title=title,
+                    body=message,
+                    data=tg_data,
+                )
 
         logger.info("Successfully triggered alert #%s for user %s on %s", alert.id, alert.user.username, symbol)
 

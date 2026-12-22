@@ -251,6 +251,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "technical_analysis.calculate_daily",
         "schedule": crontab(minute="30", hour="15", day_of_week="0-4"),
     },
+    "send-daily-rebound-digest": {
+        "task": "apps.notifications.tasks.send_daily_rebound_digest_task",
+        "schedule": crontab(minute="35", hour="15", day_of_week="0-4"),
+    },
 }
 
 # NEPSE API

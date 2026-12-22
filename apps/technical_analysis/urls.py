@@ -24,6 +24,7 @@ from apps.technical_analysis.views import (
     TradingStrategiesMetaView,
     TrendingSectorsView,
 )
+from apps.technical_analysis.views_rebound import ReboundRadarView
 from apps.technical_analysis.views_sr import (
     ManualSRLevelDetailView,
     ManualSRLevelListCreateView,
@@ -45,6 +46,7 @@ urlpatterns = [
     path("sectors/<int:sector_id>/top-stocks/", SectorTopStocksView.as_view(), name="sector-top-stocks"),
 
     # Stocks Rankings & Screener
+    path("rebound-radar/", ReboundRadarView.as_view(), name="rebound-radar"),
     path("stocks/rankings/", StockRankingsView.as_view(), name="stock-rankings"),
     path("stocks/recommendations/", StockRecommendationsView.as_view(), name="stock-recommendations"),
     path("stocks/<str:symbol>/", StockDetailView.as_view(), name="stock-detail"),
