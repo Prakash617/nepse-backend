@@ -32,7 +32,7 @@ from apps.paper_trading.services import (
     calculate_sell_breakdown,
 )
 from apps.prices.models import DailyPrice
-from apps.technical_analysis.models import TechnicalIndicatorSnapshot
+from apps.technical_analysis.models import TechnicalIndicatorSnapshot, TechnicalScoreSnapshot
 from apps.technical_analysis.views_rebound import compute_rebound_radar
 
 logger = logging.getLogger(__name__)
@@ -82,6 +82,93 @@ def _get_latest_rsi_map(symbols: list[str]) -> dict[str, float]:
         if sym not in out and row.rsi_14 is not None:
             out[sym] = float(row.rsi_14)
     return out
+
+
+def _build_balanced_candidates(held_set: set[str], limit: int = 12) -> list[dict[str, Any]]:
+    """Build a profit-focused multi-strategy shortlist:
+    1) Trend Breakouts (Bullish stocks with strong Technical Score >= 65 & rising momentum)
+    2) Confirmed Rebounds (ONLY rebounding dip stocks with reversal signals — never falling red knives)
+    """
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set(held_set)
+
+    # Strategy A: Strong Trend Breakouts (Bullish Uptrend Leaders)
+    latest_score_date = TechnicalScoreSnapshot.objects.order_by("-trading_date").values_list("trading_date", flat=True).first()
+    if latest_score_date:
+        bullish_scores = list(
+            TechnicalScoreSnapshot.objects.filter(
+                trading_date=latest_score_date,
+                total_score__gte=Decimal("65.0"),
+            )
+            .select_related("security", "security__sector")
+            .order_by("-total_score")[:20]
+        )
+        bull_syms = [s.security.symbol for s in bullish_scores if s.security.symbol not in seen]
+        ltp_map = _get_latest_ltp_map(bull_syms)
+        rsi_map = _get_latest_rsi_map(bull_syms)
+
+        for sc in bullish_scores:
+            sym = sc.security.symbol
+            if sym in seen:
+                continue
+            ltp = ltp_map.get(sym)
+            if not ltp or ltp <= 0:
+                continue
+            rsi = rsi_map.get(sym)
+            if rsi is not None and rsi >= 72.0:
+                continue  # Don't chase overbought tops
+            ltp_f = float(ltp)
+            score_f = float(sc.total_score)
+            candidates.append(
+                {
+                    "symbol": sym,
+                    "company_name": sc.security.company_name,
+                    "sector": sc.security.sector.display_name if sc.security.sector else "Other",
+                    "ltp": round(ltp_f, 2),
+                    "rebound_score": round(score_f, 1),
+                    "stage": "trend_breakout",
+                    "strategy": "Trend Breakout",
+                    "rsi_14": round(rsi, 2) if rsi is not None else None,
+                    "support_zone_low": round(ltp_f * 0.94, 2),
+                    "bounce_target": round(ltp_f * 1.18, 2),
+                    "upside_to_52w_high_pct": 18.0,
+                    "risk_reward_ratio": 3.0,
+                    "has_bullish_divergence": False,
+                    "broker_accumulating": False,
+                    "eps": None,
+                    "signals": [f"Trend Breakout ({sc.classification})", f"Tech Score {score_f:.0f}/100"]
+                    + list(sc.bullish_signals or [])[:2],
+                }
+            )
+            seen.add(sym)
+            if len(candidates) >= limit // 2:
+                break
+
+    # Strategy B: Confirmed Rebounds ONLY (active bounce / divergence / broker accumulation)
+    radar = compute_rebound_radar(stage_filter="rebounding", min_score=60, min_volume=1500, limit=20)
+    for c in radar["results"]:
+        sym = c["symbol"]
+        if sym in seen:
+            continue
+        if c["eps"] is not None and c["eps"] < 0:
+            continue
+        c_copy = dict(c)
+        c_copy["strategy"] = "Confirmed Rebound"
+        candidates.append(c_copy)
+        seen.add(sym)
+        if len(candidates) >= limit:
+            break
+
+    # Interleave Trend Breakouts and Confirmed Rebounds so portfolio stays balanced
+    trends = [c for c in candidates if c.get("strategy") == "Trend Breakout"]
+    rebounds = [c for c in candidates if c.get("strategy") != "Trend Breakout"]
+    interleaved: list[dict[str, Any]] = []
+    for i in range(max(len(trends), len(rebounds))):
+        if i < len(trends):
+            interleaved.append(trends[i])
+        if i < len(rebounds):
+            interleaved.append(rebounds[i])
+    return interleaved[:limit]
 
 
 def is_ai_fund_llm_configured() -> bool:
@@ -258,18 +345,10 @@ def run_ai_fund_cycle(trigger: str = "manual") -> dict[str, Any]:
     )
     total_equity = _q2(fund.cash_balance + holdings_market_val)
 
-    # 2. Evaluate Entries (up to 2 new positions per cycle)
+    # 2. Evaluate Entries (up to 2 new positions per cycle — balanced Trend Breakout + Confirmed Rebound)
     slots_available = max(0, fund.max_positions - len(remaining_positions))
     if slots_available > 0 and fund.cash_balance >= MIN_ORDER_CASH:
-        radar = compute_rebound_radar(min_score=55, min_volume=1500, limit=25)
-        eligible = [
-            c
-            for c in radar["results"]
-            if c["symbol"] not in held_set
-            and c["ltp"] > 0
-            and (c["eps"] is None or c["eps"] >= 0)
-            and c["rebound_score"] >= 60.0
-        ]
+        eligible = _build_balanced_candidates(held_set, limit=12)
 
         selected_picks: list[tuple[dict[str, Any], str, str]] = []  # (candidate, reason, source)
 
@@ -456,29 +535,9 @@ def get_ai_fund_snapshot() -> dict[str, Any]:
         for r in fund.run_logs.all()[:20]
     ]
 
-    # Build live AI Watchlist (top Rebound Radar candidates AI is monitoring to buy next)
+    # Build live AI Watchlist (balanced Trend Breakout + Confirmed Rebound stocks AI is monitoring)
     held_symbols_set = {p.symbol for p in positions}
-    radar_watch = compute_rebound_radar(min_score=55, min_volume=1000, limit=25)
-    watchlist_rows = [
-        {
-            "symbol": c["symbol"],
-            "company_name": c["company_name"],
-            "sector": c["sector"],
-            "ltp": c["ltp"],
-            "rebound_score": c["rebound_score"],
-            "stage": c["stage"],
-            "rsi_14": c["rsi_14"],
-            "support_zone_low": c["support_zone_low"],
-            "bounce_target": c["bounce_target"],
-            "upside_to_52w_high_pct": c["upside_to_52w_high_pct"],
-            "risk_reward_ratio": c["risk_reward_ratio"],
-            "has_bullish_divergence": c["has_bullish_divergence"],
-            "broker_accumulating": c["broker_accumulating"],
-            "signals": c["signals"],
-        }
-        for c in radar_watch["results"]
-        if c["symbol"] not in held_symbols_set and (c["eps"] is None or c["eps"] >= 0)
-    ][:10]
+    watchlist_rows = _build_balanced_candidates(held_symbols_set, limit=10)
 
     return {
         "account": {
