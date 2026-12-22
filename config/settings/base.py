@@ -255,6 +255,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.notifications.tasks.send_daily_rebound_digest_task",
         "schedule": crontab(minute="35", hour="15", day_of_week="0-4"),
     },
+    "run-ai-fund-daily": {
+        "task": "paper_trading.run_ai_fund_daily",
+        "schedule": crontab(minute="40", hour="15", day_of_week="0-4"),
+    },
 }
 
 # NEPSE API

@@ -166,3 +166,87 @@ class PaperTrade(models.Model):
 
     class Meta:
         ordering = ["-executed_at"]
+
+
+class AiFundAccount(models.Model):
+    """Standalone autonomous AI-managed NEPSE paper trading fund (isolated from user accounts)."""
+
+    name = models.CharField(max_length=80, unique=True, default="NEPSE AI Alpha Fund")
+    is_enabled = models.BooleanField(default=True, help_text="Whether daily scheduled AI trading is active.")
+    use_llm = models.BooleanField(
+        default=False,
+        help_text="Optional: use separate AI_FUND_API_KEY LLM advisor (max 1 call/day). Default False = 0-token Quant Engine.",
+    )
+    initial_cash = models.DecimalField(max_digits=16, decimal_places=2, default=DEFAULT_VIRTUAL_CASH)
+    cash_balance = models.DecimalField(max_digits=16, decimal_places=2, default=DEFAULT_VIRTUAL_CASH)
+    realized_pnl = models.DecimalField(max_digits=16, decimal_places=2, default=Decimal("0.00"))
+    total_fees_paid = models.DecimalField(max_digits=16, decimal_places=2, default=Decimal("0.00"))
+    max_positions = models.PositiveSmallIntegerField(default=6)
+    stop_loss_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("12.00"))
+    take_profit_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("22.00"))
+    trailing_stop_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("5.00"))
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    last_summary = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "AI Fund Account"
+
+    def __str__(self) -> str:
+        return f"{self.name} (Cash: Rs. {self.cash_balance})"
+
+
+class AiFundPosition(models.Model):
+    """Open stock holding managed autonomously by the AI Fund."""
+
+    fund = models.ForeignKey(AiFundAccount, on_delete=models.CASCADE, related_name="positions")
+    symbol = models.CharField(max_length=20, db_index=True)
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    avg_buy_price = models.DecimalField(max_digits=14, decimal_places=4)
+    highest_price = models.DecimalField(max_digits=14, decimal_places=4)
+    entry_reason = models.TextField(blank=True, default="")
+    bought_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("fund", "symbol")
+        ordering = ["symbol"]
+
+
+class AiFundTrade(models.Model):
+    """Executed autonomous AI trade with official NEPSE fees and decision rationale."""
+
+    fund = models.ForeignKey(AiFundAccount, on_delete=models.CASCADE, related_name="trades")
+    symbol = models.CharField(max_length=20, db_index=True)
+    side = models.CharField(max_length=4, choices=PaperOrder.Side.choices)
+    quantity = models.PositiveIntegerField()
+    price = models.DecimalField(max_digits=14, decimal_places=4)
+    gross_amount = models.DecimalField(max_digits=16, decimal_places=2)
+    total_fees = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    net_amount = models.DecimalField(max_digits=16, decimal_places=2)
+    realized_pnl = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    decision_source = models.CharField(max_length=16, default="quant")
+    rationale = models.TextField(blank=True, default="")
+    executed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-executed_at"]
+
+
+class AiFundRunLog(models.Model):
+    """Audit log for each daily or manual AI Fund decision cycle."""
+
+    fund = models.ForeignKey(AiFundAccount, on_delete=models.CASCADE, related_name="run_logs")
+    trigger = models.CharField(max_length=16, default="manual")
+    decision_source = models.CharField(max_length=16, default="quant")
+    buys_count = models.PositiveSmallIntegerField(default=0)
+    sells_count = models.PositiveSmallIntegerField(default=0)
+    equity_value = models.DecimalField(max_digits=16, decimal_places=2, default=Decimal("0.00"))
+    cash_balance = models.DecimalField(max_digits=16, decimal_places=2, default=Decimal("0.00"))
+    tokens_used = models.PositiveIntegerField(default=0)
+    summary = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
