@@ -194,3 +194,73 @@ class TestPortfolioAPI:
         del_resp = api_client.delete(f"/api/v1/portfolio/transactions/{tx_id}/")
         assert del_resp.status_code == 204
         assert PortfolioTransaction.objects.filter(user=user).count() == 1
+
+    def test_pending_bonus_detection_and_credit_adjustment(self, api_client, user):
+        from datetime import date, timedelta
+        from apps.corporate_actions.models import Dividend
+        from apps.securities.models import Security
+
+        api_client.force_authenticate(user=user)
+        sec = Security.objects.create(nepse_id=131, symbol="NABIL", company_name="Nabil Bank")
+        book_close = date.today() - timedelta(days=10)
+        agm = date.today() + timedelta(days=5)
+        Dividend.objects.create(
+            security=sec,
+            fiscal_year="2082/83",
+            bonus_shares=Decimal("20.00"),
+            dividend_per_share=Decimal("5.00"),
+            book_close_date=book_close,
+            agm_date=agm,
+            status=Dividend.Status.BOOK_CLOSED,
+        )
+        holding = PortfolioHolding.objects.create(
+            user=user,
+            symbol="NABIL",
+            quantity=100,
+            buy_price=Decimal("500.00"),
+            bought_date=book_close - timedelta(days=30),
+        )
+
+        # Pending bonus should be detected with 20 kitta & estimated arrival
+        pending_resp = api_client.get("/api/v1/portfolio/pending-bonuses/")
+        assert pending_resp.status_code == 200
+        items = pending_resp.data["pending_bonuses"]
+        assert len(items) == 1
+        assert items[0]["symbol"] == "NABIL"
+        assert items[0]["pending_kitta"] == 20
+        assert items[0]["stage"] == "book_closed"
+        assert items[0]["estimated_arrival_date"] is not None
+        assert float(items[0]["cdsc_new_wacc"]) == 433.33
+        assert float(items[0]["true_cost_new_wacc"]) == 416.67
+
+        # Apply bonus using CDSC Rs. 100 par value rule
+        apply_resp = api_client.post(
+            f"/api/v1/portfolio/{holding.id}/apply-corporate-action/",
+            {
+                "action_type": "BONUS",
+                "bonus_percent": 20,
+                "fiscal_year": "2082/83",
+                "wacc_mode": "cdsc_100",
+            },
+            format="json",
+        )
+        assert apply_resp.status_code == 201
+        assert apply_resp.data["updated_holding"]["quantity"] == 120
+        assert float(apply_resp.data["updated_holding"]["buy_price"]) == 433.33
+
+        # Once credited, it should no longer appear in pending bonuses
+        pending_after = api_client.get("/api/v1/portfolio/pending-bonuses/")
+        assert pending_after.status_code == 200
+        assert pending_after.data["pending_bonuses"] == []
+
+    def test_evaluate_alerts_task_skips_when_market_closed(self, monkeypatch):
+        from apps.notifications import tasks
+
+        monkeypatch.setattr(
+            "apps.market.services.get_current_market_status",
+            lambda: {"is_open": False, "status": "CLOSED", "detail": "Public Holiday"},
+        )
+        res = tasks.evaluate_alerts_task()
+        assert res["market_closed"] is True
+        assert res["evaluated"] == 0
+        assert res["triggered"] == 0

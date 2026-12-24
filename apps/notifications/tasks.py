@@ -15,8 +15,29 @@ User = get_user_model()
 
 
 @shared_task(name="apps.notifications.tasks.evaluate_alerts_task")
-def evaluate_alerts_task() -> dict[str, int]:
-    """Celery task to evaluate all active user alerts against latest market prices."""
+def evaluate_alerts_task(force: bool = False) -> dict[str, Any]:
+    """Celery task to evaluate all active user alerts against latest market prices.
+
+    Skips evaluation when NEPSE is closed (weekends, public holidays, outside trading hours)
+    unless ``force=True`` is explicitly passed.
+    """
+    if not force:
+        from apps.market.services import get_current_market_status
+
+        market_status = get_current_market_status()
+        if not market_status.get("is_open"):
+            logger.info(
+                "Skipping evaluate_alerts_task — NEPSE market is closed (%s).",
+                market_status.get("detail") or market_status.get("status"),
+            )
+            return {
+                "evaluated": 0,
+                "triggered": 0,
+                "skipped": 0,
+                "errors": 0,
+                "market_closed": True,
+            }
+
     logger.info("Starting evaluate_alerts_task...")
     result = evaluate_alerts()
     logger.info("Finished evaluate_alerts_task: %s", result)
@@ -74,13 +95,32 @@ def send_telegram_notification_task(
 
 
 @shared_task(name="apps.notifications.tasks.send_daily_rebound_digest_task")
-def send_daily_rebound_digest_task() -> dict[str, int]:
-    """Send daily top Rebound Radar dip-buy candidates to all active Telegram subscribers."""
-    import html as html_lib
+def send_daily_rebound_digest_task(force: bool = False) -> dict[str, Any]:
+    """Send daily top Rebound Radar dip-buy candidates to all active Telegram subscribers.
 
+    Skips sending on NEPSE holidays / closed days (when no trading occurred today).
+    """
+    import html as html_lib
+    import zoneinfo
+
+    from django.utils import timezone
+
+    from apps.market.services import get_current_market_status
     from apps.notifications.models import TelegramSubscription
     from apps.notifications.telegram import send_telegram_raw_message
+    from apps.prices.models import DailyPrice
     from apps.technical_analysis.views_rebound import compute_rebound_radar
+
+    if not force:
+        today_npt = timezone.now().astimezone(zoneinfo.ZoneInfo("Asia/Kathmandu")).date()
+        traded_today = DailyPrice.objects.filter(trading_date=today_npt).exists()
+        market_open = bool(get_current_market_status().get("is_open"))
+        if not traded_today and not market_open:
+            logger.info(
+                "Skipping send_daily_rebound_digest_task — NEPSE was closed on %s.",
+                today_npt.isoformat(),
+            )
+            return {"subscribers": 0, "sent": 0, "market_closed": True}
 
     subs = list(TelegramSubscription.objects.filter(is_active=True))
     if not subs:

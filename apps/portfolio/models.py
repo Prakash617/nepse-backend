@@ -75,6 +75,8 @@ class PortfolioTransaction(models.Model):
     class TransactionType(models.TextChoices):
         SELL = "SELL", "Sell"
         BUY = "BUY", "Buy"
+        BONUS = "BONUS", "Bonus Share"
+        RIGHT = "RIGHT", "Right Share"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -113,8 +115,21 @@ class PortfolioTransaction(models.Model):
     sell_price = models.DecimalField(
         max_digits=14,
         decimal_places=4,
-        validators=[MinValueValidator(0.0001)],
-        help_text="Execution sell price per share in NPR.",
+        validators=[MinValueValidator(0)],
+        help_text="Execution sell price (or par/cost value for bonus/right shares) in NPR.",
+    )
+    fiscal_year = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Fiscal year for corporate actions (e.g. '2081/82').",
+    )
+    bonus_percent = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Bonus or right share percentage applied.",
     )
     sold_date = models.DateField(
         default=timezone.localdate,

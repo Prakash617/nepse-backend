@@ -118,6 +118,9 @@ class PortfolioTransactionSerializer(serializers.ModelSerializer):
     net_receivable = serializers.DecimalField(max_digits=16, decimal_places=2, coerce_to_string=False)
     realized_pnl = serializers.DecimalField(max_digits=16, decimal_places=2, coerce_to_string=False)
     realized_pnl_pct = serializers.DecimalField(max_digits=10, decimal_places=2, coerce_to_string=False)
+    bonus_percent = serializers.DecimalField(
+        max_digits=8, decimal_places=2, required=False, allow_null=True, coerce_to_string=False
+    )
 
     class Meta:
         model = PortfolioTransaction
@@ -129,6 +132,8 @@ class PortfolioTransactionSerializer(serializers.ModelSerializer):
             "quantity",
             "buy_price",
             "sell_price",
+            "fiscal_year",
+            "bonus_percent",
             "sold_date",
             "is_long_term",
             "gross_amount",
@@ -145,3 +150,47 @@ class PortfolioTransactionSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+
+class PortfolioCorporateActionInputSerializer(serializers.Serializer):
+    """Input payload for crediting a bonus or right share into a holding."""
+
+    action_type = serializers.ChoiceField(
+        choices=[("BONUS", "Bonus Share"), ("RIGHT", "Right Share")],
+        default="BONUS",
+    )
+    bonus_percent = serializers.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+        coerce_to_string=False,
+    )
+    kitta = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    fiscal_year = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    wacc_mode = serializers.ChoiceField(
+        choices=[("cdsc_100", "MeroShare CDSC (Rs. 100 par)"), ("true_zero", "True Cost (Rs. 0)")],
+        default="cdsc_100",
+    )
+    credited_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            data = dict(data)
+            if data.get("credited_date") == "":
+                data["credited_date"] = None
+            if data.get("bonus_percent") == "":
+                data["bonus_percent"] = None
+            if data.get("kitta") == "":
+                data["kitta"] = None
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if not attrs.get("kitta") and not attrs.get("bonus_percent"):
+            raise serializers.ValidationError("Provide either bonus_percent or kitta.")
+        return attrs
+
+    def validate_credited_date(self, value):
+        return value or timezone.localdate()
