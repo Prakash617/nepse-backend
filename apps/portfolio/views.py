@@ -7,15 +7,20 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import QuerySet
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.portfolio.models import PortfolioHolding
+from apps.portfolio.fees import calculate_sell_metrics, round2
+from apps.portfolio.models import PortfolioHolding, PortfolioTransaction
 from apps.portfolio.serializers import (
     PortfolioBulkImportSerializer,
     PortfolioHoldingSerializer,
+    PortfolioSellInputSerializer,
+    PortfolioTransactionSerializer,
 )
 
 
@@ -135,3 +140,145 @@ class PortfolioBulkImportView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class PortfolioHoldingSellView(APIView):
+    """Record a partial or full sale of a portfolio holding with NEPSE fees & CGT."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int) -> Response:
+        serializer = PortfolioSellInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        sell_qty = int(data["quantity"])
+        sell_price = Decimal(str(data["sell_price"])).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        )
+        sold_date = data.get("sold_date") or timezone.localdate()
+        is_long_term_override = data.get("is_long_term")
+        notes = data.get("notes", "") or ""
+
+        with transaction.atomic():
+            holding = get_object_or_404(
+                PortfolioHolding.objects.select_for_update(),
+                pk=pk,
+                user=request.user,
+            )
+
+            if sell_qty > holding.quantity:
+                return Response(
+                    {
+                        "detail": (
+                            f"Cannot sell {sell_qty} kitta — only {holding.quantity} kitta available."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if is_long_term_override is not None:
+                is_long_term = bool(is_long_term_override)
+            elif holding.is_long_term:
+                is_long_term = True
+            elif holding.bought_date:
+                is_long_term = (sold_date - holding.bought_date).days >= 365
+            else:
+                is_long_term = False
+
+            calc = calculate_sell_metrics(
+                quantity=sell_qty,
+                buy_price=holding.buy_price,
+                sell_price=sell_price,
+                is_long_term=is_long_term,
+            )
+
+            full_exit = sell_qty == holding.quantity
+            tx = PortfolioTransaction.objects.create(
+                user=request.user,
+                holding=None if full_exit else holding,
+                symbol=holding.symbol,
+                transaction_type=PortfolioTransaction.TransactionType.SELL,
+                quantity=sell_qty,
+                buy_price=holding.buy_price,
+                sell_price=sell_price,
+                sold_date=sold_date,
+                is_long_term=is_long_term,
+                gross_amount=calc.gross_amount,
+                cost_basis=calc.cost_basis,
+                broker_fee=calc.broker_fee,
+                sebon_fee=calc.sebon_fee,
+                dp_charge=calc.dp_charge,
+                cgt=calc.cgt,
+                total_fees=calc.total_fees,
+                net_receivable=calc.net_receivable,
+                realized_pnl=calc.realized_pnl,
+                realized_pnl_pct=calc.realized_pnl_pct,
+                notes=notes,
+            )
+
+            if full_exit:
+                holding.delete()
+                remaining_data = None
+            else:
+                holding.quantity -= sell_qty
+                holding.save(update_fields=["quantity", "updated_at"])
+                remaining_data = PortfolioHoldingSerializer(holding).data
+
+        return Response(
+            {
+                "transaction": PortfolioTransactionSerializer(tx).data,
+                "holding_deleted": full_exit,
+                "remaining_holding": remaining_data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PortfolioTransactionListView(APIView):
+    """List recorded sell transactions and aggregate realized P&L summary."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request) -> Response:
+        qs = PortfolioTransaction.objects.filter(user=request.user)
+        symbol = request.query_params.get("symbol")
+        if symbol:
+            qs = qs.filter(symbol=symbol.strip().upper())
+
+        txs = list(qs)
+        total_realized_pnl = round2(sum((t.realized_pnl for t in txs), Decimal("0.00")))
+        total_proceeds = round2(sum((t.net_receivable for t in txs), Decimal("0.00")))
+        total_cost_basis = round2(sum((t.cost_basis for t in txs), Decimal("0.00")))
+        total_fees_and_tax = round2(sum((t.total_fees for t in txs), Decimal("0.00")))
+        total_cgt = round2(sum((t.cgt for t in txs), Decimal("0.00")))
+        winning_trades = sum(1 for t in txs if t.realized_pnl > 0)
+        losing_trades = sum(1 for t in txs if t.realized_pnl < 0)
+
+        return Response(
+            {
+                "transactions": PortfolioTransactionSerializer(txs, many=True).data,
+                "summary": {
+                    "total_realized_pnl": float(total_realized_pnl),
+                    "total_proceeds": float(total_proceeds),
+                    "total_cost_basis": float(total_cost_basis),
+                    "total_fees_and_tax": float(total_fees_and_tax),
+                    "total_cgt": float(total_cgt),
+                    "trade_count": len(txs),
+                    "winning_trades": winning_trades,
+                    "losing_trades": losing_trades,
+                },
+            }
+        )
+
+
+class PortfolioTransactionDetailView(generics.DestroyAPIView):
+    """Delete a recorded sell transaction owned by the user."""
+
+    serializer_class = PortfolioTransactionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self) -> QuerySet:
+        if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
+            return PortfolioTransaction.objects.none()
+        return PortfolioTransaction.objects.filter(user=self.request.user)

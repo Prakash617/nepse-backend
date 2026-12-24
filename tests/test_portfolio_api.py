@@ -6,7 +6,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
-from apps.portfolio.models import PortfolioHolding
+from apps.portfolio.models import PortfolioHolding, PortfolioTransaction
 
 User = get_user_model()
 
@@ -131,3 +131,66 @@ class TestPortfolioAPI:
         nabil = PortfolioHolding.objects.get(user=user, symbol="NABIL")
         assert nabil.quantity == 20
         assert nabil.buy_price == Decimal("550.00")
+
+    def test_partial_and_full_sell_records_realized_pnl(self, api_client, user):
+        api_client.force_authenticate(user=user)
+        holding = PortfolioHolding.objects.create(
+            user=user,
+            symbol="NABIL",
+            quantity=100,
+            buy_price=Decimal("500.00"),
+            is_long_term=False,
+        )
+
+        # Cannot sell more than held
+        bad_resp = api_client.post(
+            f"/api/v1/portfolio/{holding.id}/sell/",
+            {"quantity": 150, "sell_price": 600},
+            format="json",
+        )
+        assert bad_resp.status_code == 400
+
+        # Partial sell of 40 kitta @ 600
+        partial_resp = api_client.post(
+            f"/api/v1/portfolio/{holding.id}/sell/",
+            {"quantity": 40, "sell_price": 600, "sold_date": "2026-12-24", "notes": "Booked partial"},
+            format="json",
+        )
+        assert partial_resp.status_code == 201
+        assert partial_resp.data["holding_deleted"] is False
+        assert partial_resp.data["remaining_holding"]["quantity"] == 60
+        tx1 = partial_resp.data["transaction"]
+        assert tx1["symbol"] == "NABIL"
+        assert tx1["quantity"] == 40
+        assert float(tx1["gross_amount"]) == 24000.0
+        assert float(tx1["cost_basis"]) == 20000.0
+        assert float(tx1["dp_charge"]) == 25.0
+        assert float(tx1["cgt"]) > 0
+        assert float(tx1["realized_pnl"]) > 0
+
+        # Full sell of remaining 60 kitta @ 450 (loss -> 0 CGT)
+        full_resp = api_client.post(
+            f"/api/v1/portfolio/{holding.id}/sell/",
+            {"quantity": 60, "sell_price": 450, "sold_date": "2026-12-24"},
+            format="json",
+        )
+        assert full_resp.status_code == 201
+        assert full_resp.data["holding_deleted"] is True
+        assert full_resp.data["remaining_holding"] is None
+        assert float(full_resp.data["transaction"]["cgt"]) == 0.0
+        assert float(full_resp.data["transaction"]["realized_pnl"]) < 0
+        assert PortfolioHolding.objects.filter(pk=holding.id).count() == 0
+
+        # Transactions list & summary
+        tx_list = api_client.get("/api/v1/portfolio/transactions/")
+        assert tx_list.status_code == 200
+        assert len(tx_list.data["transactions"]) == 2
+        assert tx_list.data["summary"]["trade_count"] == 2
+        assert tx_list.data["summary"]["winning_trades"] == 1
+        assert tx_list.data["summary"]["losing_trades"] == 1
+
+        # Delete a transaction
+        tx_id = tx_list.data["transactions"][0]["id"]
+        del_resp = api_client.delete(f"/api/v1/portfolio/transactions/{tx_id}/")
+        assert del_resp.status_code == 204
+        assert PortfolioTransaction.objects.filter(user=user).count() == 1
