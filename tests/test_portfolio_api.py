@@ -197,6 +197,7 @@ class TestPortfolioAPI:
 
     def test_pending_bonus_detection_and_credit_adjustment(self, api_client, user):
         from datetime import date, timedelta
+
         from apps.corporate_actions.models import Dividend
         from apps.securities.models import Security
 
